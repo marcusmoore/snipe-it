@@ -1,11 +1,5 @@
 <?php
 
-namespace Tests\Feature\AssetModels\Ui;
-
-use App\Models\AssetModel;
-use App\Models\User;
-use Tests\TestCase;
-
 /**
  * Regression coverage for GHSA-cpxg-ch29-fq53.
  *
@@ -22,54 +16,52 @@ use Tests\TestCase;
  * change XHR, the asset edit form's model change XHR, and the model
  * edit page's custom-field preview.
  */
-class GetCustomFieldsFormAuthTest extends TestCase
-{
-    public function test_zero_permission_user_cannot_load_custom_fields_form(): void
-    {
-        $model = AssetModel::factory()->create();
 
-        $this->actingAs(User::factory()->create())
-            ->get(route('custom_fields/model', $model->id))
-            ->assertForbidden();
-    }
+namespace Tests\Feature\AssetModels\Ui;
 
-    public function test_user_with_models_view_can_load_custom_fields_form(): void
-    {
-        $model = AssetModel::factory()->create();
+use App\Models\AssetModel;
+use App\Models\User;
 
-        $this->actingAs(User::factory()->viewAssetModels()->create())
-            ->get(route('custom_fields/model', $model->id))
-            ->assertOk();
-    }
+test('zero permission user cannot load custom fields form', function () {
+    $model = AssetModel::factory()->create();
 
-    public function test_asset_creator_can_load_custom_fields_form(): void
-    {
-        // The endpoint is fired from the asset create form's model-select
-        // XHR. An account with assets.create but no models.view still has
-        // to be able to load the model's custom-field partial.
-        $model = AssetModel::factory()->create();
+    $this->actingAs(User::factory()->create())
+        ->get(route('custom_fields/model', $model->id))
+        ->assertForbidden();
+});
 
-        $this->actingAs(User::factory()->createAssets()->create())
-            ->get(route('custom_fields/model', $model->id))
-            ->assertOk();
-    }
+test('user with models view can load custom fields form', function () {
+    $model = AssetModel::factory()->create();
 
-    public function test_asset_editor_can_load_custom_fields_form(): void
-    {
-        // Same shape as the create case for the /hardware/{id}/edit form.
-        $model = AssetModel::factory()->create();
+    $this->actingAs(User::factory()->viewAssetModels()->create())
+        ->get(route('custom_fields/model', $model->id))
+        ->assertOk();
+});
 
-        $this->actingAs(User::factory()->editAssets()->create())
-            ->get(route('custom_fields/model', $model->id))
-            ->assertOk();
-    }
+test('asset creator can load custom fields form', function () {
+    // The endpoint is fired from the asset create form's model-select
+    // XHR. An account with assets.create but no models.view still has
+    // to be able to load the model's custom-field partial.
+    $model = AssetModel::factory()->create();
 
-    public function test_superuser_can_load_custom_fields_form(): void
-    {
-        $model = AssetModel::factory()->create();
+    $this->actingAs(User::factory()->createAssets()->create())
+        ->get(route('custom_fields/model', $model->id))
+        ->assertOk();
+});
 
-        $this->actingAs(User::factory()->superuser()->create())
-            ->get(route('custom_fields/model', $model->id))
-            ->assertOk();
-    }
-}
+test('asset editor can load custom fields form', function () {
+    // Same shape as the create case for the /hardware/{id}/edit form.
+    $model = AssetModel::factory()->create();
+
+    $this->actingAs(User::factory()->editAssets()->create())
+        ->get(route('custom_fields/model', $model->id))
+        ->assertOk();
+});
+
+test('superuser can load custom fields form', function () {
+    $model = AssetModel::factory()->create();
+
+    $this->actingAs(User::factory()->superuser()->create())
+        ->get(route('custom_fields/model', $model->id))
+        ->assertOk();
+});
