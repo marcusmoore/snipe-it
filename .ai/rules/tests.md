@@ -77,6 +77,7 @@ In this order:
   - no Pest matcher exists, as with Laravel and `TestCase` assertions (`assertDatabaseHas`, `assertHasTheseActionLogs`);
   - an `assertContains`/`assertNotContains`(`Equals`) call carries a message, since `toContain` takes none;
   - an `assertStringContainsString`/`assertStringNotContainsString` call carries a message, for the same reason;
+  - an `assertArrayHasKey`/`assertArrayNotHasKey` call checks a key that contains a dot (`'custom_fields.'.$column`), since `toHaveKey` also matches a nested path;
   - a negated assertion (`assertNotSame`, `assertNotEmpty`) carries a message. After `->not`, Pest truncates the message and prints it as if it were an expected value.
 - Carry assertion messages over: pass the matcher's `$message` argument, or `message:` for `toHaveKey`/`toHaveProperty`.
 - Write `$this->expectException…` as `test()->expectException…` (it is protected, see "Constants and helpers"). Don't convert it to `->throws()`.
@@ -113,4 +114,4 @@ In this order:
 ### Comments
 Every comment from the original file survives word for word, next to the same code. `tests/Support/PestConversion/comment-check.php` checks this. Exceptions:
 - A comment that names a test method which is now a Pest test names the new description instead, in quotes: `test_auto_increment_big` becomes `'auto increment big'`.
-- A data provider's `@return` docblock is dropped along with the provider method.
+- A data provider's `@return` docblock is dropped along with the provider method, and a test's `@dataProvider` docblock is dropped once `->with()` replaces it.
