@@ -26,18 +26,6 @@ use Tests\TestCase;
  */
 class ActionlogLicenseKeyMaskTest extends TestCase
 {
-    private function makeViewerInCompany(Company $company, array $permissionKeys = []): User
-    {
-        $permissions = [];
-        foreach ($permissionKeys as $key) {
-            $permissions[$key] = '1';
-        }
-
-        return $company->users()->save(
-            User::factory()->make(['permissions' => json_encode($permissions)])
-        );
-    }
-
     private function seedKeyDiffLog(License $license, ?int $companyId = null): Actionlog
     {
         $metaJson = json_encode([
@@ -61,7 +49,7 @@ class ActionlogLicenseKeyMaskTest extends TestCase
         // not the raw product key. Pins the current unaltered behavior
         // so a future regression on the gate side surfaces here.
         $company = Company::factory()->create();
-        $viewer = $this->makeViewerInCompany($company, ['licenses.view']);
+        $viewer = User::factory()->forCompany($company)->viewLicenses()->create();
 
         $license = License::factory()->create(['company_id' => $company->id]);
         $log = $this->seedKeyDiffLog($license, $company->id);
@@ -80,7 +68,7 @@ class ActionlogLicenseKeyMaskTest extends TestCase
         // Positive regression: the mask unmasks for a caller with the
         // viewKeys gate. licenses.keys grants viewKeys per LicensePolicy.
         $company = Company::factory()->create();
-        $viewer = $this->makeViewerInCompany($company, ['licenses.view', 'licenses.keys']);
+        $viewer = User::factory()->forCompany($company)->viewLicenses()->viewKeysLicenses()->create();
 
         $license = License::factory()->create(['company_id' => $company->id]);
         $log = $this->seedKeyDiffLog($license, $company->id);
@@ -108,7 +96,7 @@ class ActionlogLicenseKeyMaskTest extends TestCase
         $this->settings->enableMultipleFullCompanySupport();
         [$companyA, $companyB] = Company::factory()->count(2)->create();
 
-        $viewer = $this->makeViewerInCompany($companyB, ['licenses.view', 'licenses.keys']);
+        $viewer = User::factory()->forCompany($companyB)->viewLicenses()->viewKeysLicenses()->create();
 
         $license = License::factory()->create(['company_id' => $companyA->id]);
         $log = $this->seedKeyDiffLog($license, $companyA->id);
@@ -137,7 +125,7 @@ class ActionlogLicenseKeyMaskTest extends TestCase
         // the mask must still apply. Prevents a null-license grant from
         // becoming the new bypass surface.
         $company = Company::factory()->create();
-        $viewer = $this->makeViewerInCompany($company, ['licenses.view', 'licenses.keys']);
+        $viewer = User::factory()->forCompany($company)->viewLicenses()->viewKeysLicenses()->create();
 
         $license = License::factory()->create(['company_id' => $company->id]);
         $log = $this->seedKeyDiffLog($license, $company->id);
@@ -161,7 +149,7 @@ class ActionlogLicenseKeyMaskTest extends TestCase
         // item_type. Asset / User / Accessory / etc. log_meta diffs are
         // legitimate audit data and have never been masked.
         $company = Company::factory()->create();
-        $viewer = $this->makeViewerInCompany($company, ['reports.view']);
+        $viewer = User::factory()->forCompany($company)->canViewReports()->create();
 
         $meta = json_encode([
             'name' => ['old' => 'Old Name', 'new' => 'New Name'],

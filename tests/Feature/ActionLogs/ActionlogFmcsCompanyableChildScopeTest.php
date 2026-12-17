@@ -42,18 +42,6 @@ use Tests\TestCase;
  */
 class ActionlogFmcsCompanyableChildScopeTest extends TestCase
 {
-    private function makeViewerInCompany(Company $company, array $permissionKeys = ['reports.view']): User
-    {
-        $permissions = [];
-        foreach ($permissionKeys as $key) {
-            $permissions[$key] = '1';
-        }
-
-        return $company->users()->save(
-            User::factory()->make(['permissions' => json_encode($permissions)])
-        );
-    }
-
     /**
      * @return array<string, array{callable}>
      */
@@ -82,7 +70,7 @@ class ActionlogFmcsCompanyableChildScopeTest extends TestCase
         $mode($this);
         [$companyA, $companyB] = Company::factory()->count(2)->create();
 
-        $viewer = $this->makeViewerInCompany($companyB);
+        $viewer = User::factory()->forCompany($companyB)->canViewReports()->create();
 
         $asset = Asset::factory()->create(['company_id' => $companyA->id]);
         $maintenance = Maintenance::factory()->create(['asset_id' => $asset->id]);
@@ -111,7 +99,7 @@ class ActionlogFmcsCompanyableChildScopeTest extends TestCase
         $mode($this);
         [$companyA] = Company::factory()->count(2)->create();
 
-        $viewer = $this->makeViewerInCompany($companyA);
+        $viewer = User::factory()->forCompany($companyA)->canViewReports()->create();
 
         $asset = Asset::factory()->create(['company_id' => $companyA->id]);
         $maintenance = Maintenance::factory()->create(['asset_id' => $asset->id]);
@@ -152,7 +140,7 @@ class ActionlogFmcsCompanyableChildScopeTest extends TestCase
         $mode($this);
         [$companyA, $companyB] = Company::factory()->count(2)->create();
 
-        $viewer = $this->makeViewerInCompany($companyB);
+        $viewer = User::factory()->forCompany($companyB)->canViewReports()->create();
 
         $license = License::factory()->create(['company_id' => $companyA->id]);
         $seat = LicenseSeat::factory()->create(['license_id' => $license->id]);
@@ -183,7 +171,7 @@ class ActionlogFmcsCompanyableChildScopeTest extends TestCase
         $mode($this);
         [$companyA, $companyB] = Company::factory()->count(2)->create();
 
-        $viewer = $this->makeViewerInCompany($companyB);
+        $viewer = User::factory()->forCompany($companyB)->canViewReports()->create();
 
         $leaked = Actionlog::factory()->create([
             'item_type' => Company::class,
@@ -209,7 +197,7 @@ class ActionlogFmcsCompanyableChildScopeTest extends TestCase
         $mode($this);
         [$companyA] = Company::factory()->count(2)->create();
 
-        $viewer = $this->makeViewerInCompany($companyA);
+        $viewer = User::factory()->forCompany($companyA)->canViewReports()->create();
 
         $log = Actionlog::factory()->create([
             'item_type' => Company::class,
@@ -292,7 +280,7 @@ class ActionlogFmcsCompanyableChildScopeTest extends TestCase
         $asset->company_id = $companyB->id;
         $asset->save();
 
-        $viewerB = $this->makeViewerInCompany($companyB);
+        $viewerB = User::factory()->forCompany($companyB)->canViewReports()->create();
         $this->actingAs($viewerB);
         $this->assertContains(
             $log->id,
@@ -300,7 +288,7 @@ class ActionlogFmcsCompanyableChildScopeTest extends TestCase
             'After transfer to Company B, NULL-company Maintenance log must follow the asset and be visible to B.'
         );
 
-        $viewerA = $this->makeViewerInCompany($companyA);
+        $viewerA = User::factory()->forCompany($companyA)->canViewReports()->create();
         $this->actingAs($viewerA);
         $this->assertNotContains(
             $log->id,

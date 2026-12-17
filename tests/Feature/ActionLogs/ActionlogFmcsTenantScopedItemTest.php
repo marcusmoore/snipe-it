@@ -44,24 +44,12 @@ use Tests\TestCase;
  */
 class ActionlogFmcsTenantScopedItemTest extends TestCase
 {
-    private function makeViewerInCompany(Company $company, array $permissionKeys = ['reports.view']): User
-    {
-        $permissions = [];
-        foreach ($permissionKeys as $key) {
-            $permissions[$key] = '1';
-        }
-
-        return $company->users()->save(
-            User::factory()->make(['permissions' => json_encode($permissions)])
-        );
-    }
-
     public function test_strict_fmcs_hides_null_company_log_for_cross_company_asset(): void
     {
         $this->settings->enableMultipleFullCompanySupport();
         [$companyA, $companyB] = Company::factory()->count(2)->create();
 
-        $viewer = $this->makeViewerInCompany($companyB);
+        $viewer = User::factory()->forCompany($companyB)->canViewReports()->create();
 
         // Asset currently owned by Company A, with a historical action_log
         // row whose company_id is NULL (the reporter's scenario).
@@ -92,7 +80,7 @@ class ActionlogFmcsTenantScopedItemTest extends TestCase
         $this->settings->enableMultipleFullCompanySupport();
         [$companyA, $companyB] = Company::factory()->count(2)->create();
 
-        $viewer = $this->makeViewerInCompany($companyB);
+        $viewer = User::factory()->forCompany($companyB)->canViewReports()->create();
 
         $license = License::factory()->create(['company_id' => $companyA->id]);
         $log = Actionlog::factory()->create([
@@ -116,7 +104,7 @@ class ActionlogFmcsTenantScopedItemTest extends TestCase
         $this->settings->enableMultipleFullCompanySupport();
         $companyA = Company::factory()->create();
 
-        $viewer = $this->makeViewerInCompany($companyA);
+        $viewer = User::factory()->forCompany($companyA)->canViewReports()->create();
         $asset = Asset::factory()->create(['company_id' => $companyA->id]);
 
         $log = Actionlog::factory()->create([
@@ -140,7 +128,7 @@ class ActionlogFmcsTenantScopedItemTest extends TestCase
         $this->settings->enableMultipleFullCompanySupport();
         $companyA = Company::factory()->create();
 
-        $viewer = $this->makeViewerInCompany($companyA);
+        $viewer = User::factory()->forCompany($companyA)->canViewReports()->create();
 
         $samples = [
             [AssetModel::class, AssetModel::factory()->create()->id],
@@ -221,7 +209,7 @@ class ActionlogFmcsTenantScopedItemTest extends TestCase
         $this->settings->enableMultipleFullCompanySupport();
         [$companyA, $companyB] = Company::factory()->count(2)->create();
 
-        $viewer = $this->makeViewerInCompany($companyB);
+        $viewer = User::factory()->forCompany($companyB)->canViewReports()->create();
 
         $registry = Actionlog::scalarCompanyItemTables();
 
@@ -283,7 +271,7 @@ class ActionlogFmcsTenantScopedItemTest extends TestCase
         $this->settings->enableFloaterMode();
         [, $companyB] = Company::factory()->count(2)->create();
 
-        $viewer = $this->makeViewerInCompany($companyB);
+        $viewer = User::factory()->forCompany($companyB)->canViewReports()->create();
         $floatingAsset = Asset::factory()->create(['company_id' => null]);
 
         $log = Actionlog::factory()->create([
@@ -311,7 +299,7 @@ class ActionlogFmcsTenantScopedItemTest extends TestCase
         $this->settings->enableFloaterMode();
         [$companyA, $companyB] = Company::factory()->count(2)->create();
 
-        $viewer = $this->makeViewerInCompany($companyB);
+        $viewer = User::factory()->forCompany($companyB)->canViewReports()->create();
         $ownedAsset = Asset::factory()->create(['company_id' => $companyA->id]);
 
         $log = Actionlog::factory()->create([
@@ -339,7 +327,7 @@ class ActionlogFmcsTenantScopedItemTest extends TestCase
         \App\Models\Setting::getSettings()->update(['scope_locations_fmcs' => 0]);
         [$companyA, $companyB] = Company::factory()->count(2)->create();
 
-        $viewer = $this->makeViewerInCompany($companyB);
+        $viewer = User::factory()->forCompany($companyB)->canViewReports()->create();
         $location = Location::factory()->create(['company_id' => $companyA->id]);
 
         $log = Actionlog::factory()->create([
@@ -366,7 +354,7 @@ class ActionlogFmcsTenantScopedItemTest extends TestCase
         $this->settings->enableScopedLocationsWithFullMultipleCompanySupport();
         [$companyA, $companyB] = Company::factory()->count(2)->create();
 
-        $viewer = $this->makeViewerInCompany($companyB);
+        $viewer = User::factory()->forCompany($companyB)->canViewReports()->create();
         $location = Location::factory()->create(['company_id' => $companyA->id]);
 
         $log = Actionlog::factory()->create([

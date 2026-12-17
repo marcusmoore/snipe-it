@@ -53,18 +53,6 @@ class ActionlogFmcsUserItemScopeTest extends TestCase
         return $user;
     }
 
-    private function makeViewerInCompany(Company $company, array $permissionKeys = ['users.view']): User
-    {
-        $permissions = [];
-        foreach ($permissionKeys as $key) {
-            $permissions[$key] = '1';
-        }
-
-        return $company->users()->save(
-            User::factory()->make(['permissions' => json_encode($permissions)])
-        );
-    }
-
     private function seedUserItemActionLog(User $targetUser): Actionlog
     {
         // The write path stays as-is: User-item rows land with
@@ -86,7 +74,7 @@ class ActionlogFmcsUserItemScopeTest extends TestCase
         $this->settings->enableMultipleFullCompanySupport();
         [$companyA, $companyB] = Company::factory()->count(2)->create();
 
-        $viewer = $this->makeViewerInCompany($companyA);
+        $viewer = User::factory()->forCompany($companyA)->viewUsers()->create();
         $targetInB = $this->makeUserInCompanies($companyB);
 
         $log = $this->seedUserItemActionLog($targetInB);
@@ -109,7 +97,7 @@ class ActionlogFmcsUserItemScopeTest extends TestCase
         $this->settings->enableMultipleFullCompanySupport();
         $company = Company::factory()->create();
 
-        $viewer = $this->makeViewerInCompany($company);
+        $viewer = User::factory()->forCompany($company)->viewUsers()->create();
         $targetInSame = $this->makeUserInCompanies($company);
 
         $log = $this->seedUserItemActionLog($targetInSame);
@@ -132,7 +120,7 @@ class ActionlogFmcsUserItemScopeTest extends TestCase
         $this->settings->enableMultipleFullCompanySupport();
         [$companyA, $companyB, $companyC] = Company::factory()->count(3)->create();
 
-        $viewer = $this->makeViewerInCompany($companyA);
+        $viewer = User::factory()->forCompany($companyA)->viewUsers()->create();
         $viewer->companies()->attach($companyB->id);
 
         $target = $this->makeUserInCompanies($companyB);
@@ -161,7 +149,7 @@ class ActionlogFmcsUserItemScopeTest extends TestCase
         $this->settings->enableFloaterMode();
         [$companyA, $companyB] = Company::factory()->count(2)->create();
 
-        $viewer = $this->makeViewerInCompany($companyA);
+        $viewer = User::factory()->forCompany($companyA)->viewUsers()->create();
         $target = $this->makeUserInCompanies($companyB);
 
         $log = $this->seedUserItemActionLog($target);
@@ -188,7 +176,7 @@ class ActionlogFmcsUserItemScopeTest extends TestCase
         $this->settings->enableMultipleFullCompanySupport();
         $companyA = Company::factory()->create();
 
-        $viewer = $this->makeViewerInCompany($companyA);
+        $viewer = User::factory()->forCompany($companyA)->viewUsers()->create();
 
         $category = Category::factory()->create();
         $log = Actionlog::factory()->create([
