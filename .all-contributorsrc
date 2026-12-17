@@ -4392,7 +4392,9 @@
       "name": "Jay Cap",
       "avatar_url": "https://avatars.githubusercontent.com/u/3140504?v=4",
       "profile": "https://github.com/mrjcap",
-      "contributions": []
+      "contributions": [
+        "security"
+      ]
     },
     {
       "login": "staabm",
@@ -6251,6 +6253,150 @@
       "name": "Matthias",
       "avatar_url": "https://avatars.githubusercontent.com/u/48429291?v=4",
       "profile": "https://github.com/Gruni22",
+      "contributions": [
+        "code"
+      ]
+    },
+    {
+      "login": "7shazi",
+      "name": "7shazi",
+      "avatar_url": "https://avatars.githubusercontent.com/u/74766807?v=4",
+      "profile": "https://github.com/7shazi",
+      "contributions": [
+        "security"
+      ]
+    },
+    {
+      "login": "adam-palmer1",
+      "name": "Adam Palmer",
+      "avatar_url": "https://avatars.githubusercontent.com/u/4077795?v=4",
+      "profile": "https://github.com/adam-palmer1",
+      "contributions": [
+        "security"
+      ]
+    },
+    {
+      "login": "antoinegaubil",
+      "name": "Antoine Gaubil",
+      "avatar_url": "https://avatars.githubusercontent.com/u/90474617?v=4",
+      "profile": "https://github.com/antoinegaubil",
+      "contributions": [
+        "security"
+      ]
+    },
+    {
+      "login": "AssistSecUser",
+      "name": "assistsec security research",
+      "avatar_url": "https://avatars.githubusercontent.com/u/254487191?v=4",
+      "profile": "https://assistsec.ai/",
+      "contributions": [
+        "security"
+      ]
+    },
+    {
+      "login": "Fecuw",
+      "name": "ふうか",
+      "avatar_url": "https://avatars.githubusercontent.com/u/53393495?v=4",
+      "profile": "https://github.com/Fecuw",
+      "contributions": [
+        "security"
+      ]
+    },
+    {
+      "login": "GPLaider",
+      "name": "GPLaider",
+      "avatar_url": "https://avatars.githubusercontent.com/u/221012486?v=4",
+      "profile": "https://github.com/GPLaider",
+      "contributions": [
+        "security"
+      ]
+    },
+    {
+      "login": "HO-9",
+      "name": "HO9",
+      "avatar_url": "https://avatars.githubusercontent.com/u/104442059?v=4",
+      "profile": "https://github.com/HO-9",
+      "contributions": [
+        "security"
+      ]
+    },
+    {
+      "login": "michelhelsdingen",
+      "name": "Michel",
+      "avatar_url": "https://avatars.githubusercontent.com/u/50707906?v=4",
+      "profile": "https://github.com/michelhelsdingen",
+      "contributions": [
+        "security"
+      ]
+    },
+    {
+      "login": "stilwel",
+      "name": "白骨老师",
+      "avatar_url": "https://avatars.githubusercontent.com/u/68762087?v=4",
+      "profile": "https://github.com/stilwel",
+      "contributions": [
+        "security"
+      ]
+    },
+    {
+      "login": "Subhan1794",
+      "name": "Muhammad Subhan",
+      "avatar_url": "https://avatars.githubusercontent.com/u/97660041?v=4",
+      "profile": "https://github.com/Subhan1794",
+      "contributions": [
+        "security"
+      ]
+    },
+    {
+      "login": "waterxx666",
+      "name": "waterxx666",
+      "avatar_url": "https://avatars.githubusercontent.com/u/61899435?v=4",
+      "profile": "https://github.com/waterxx666",
+      "contributions": [
+        "security"
+      ]
+    },
+    {
+      "login": "y3zier",
+      "name": "Adam Jezierski",
+      "avatar_url": "https://avatars.githubusercontent.com/u/10981709?v=4",
+      "profile": "https://github.com/y3zier",
+      "contributions": [
+        "security"
+      ]
+    },
+    {
+      "login": "parko636",
+      "name": "Alex Parkinson",
+      "avatar_url": "https://avatars.githubusercontent.com/u/9798934?v=4",
+      "profile": "https://github.com/parko636",
+      "contributions": [
+        "code"
+      ]
+    },
+    {
+      "login": "ifeldr",
+      "name": "ifeldr",
+      "avatar_url": "https://avatars.githubusercontent.com/u/145567758?v=4",
+      "profile": "https://github.com/ifeldr",
+      "contributions": [
+        "code"
+      ]
+    },
+    {
+      "login": "Elma-mc-Bong",
+      "name": "Elma-mc-Bong",
+      "avatar_url": "https://avatars.githubusercontent.com/u/11978923?v=4",
+      "profile": "https://github.com/Elma-mc-Bong",
+      "contributions": [
+        "code"
+      ]
+    },
+    {
+      "login": "mubarak-saeed",
+      "name": "Eng Mubarak Saeed",
+      "avatar_url": "https://avatars.githubusercontent.com/u/176706143?v=4",
+      "profile": "https://mubarak-saeed.vercel.app/",
       "contributions": [
         "code"
       ]
