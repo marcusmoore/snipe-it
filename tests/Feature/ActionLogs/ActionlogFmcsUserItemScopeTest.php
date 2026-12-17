@@ -1,13 +1,5 @@
 <?php
 
-namespace Tests\Feature\ActionLogs;
-
-use App\Models\Actionlog;
-use App\Models\Category;
-use App\Models\Company;
-use App\Models\User;
-use Tests\TestCase;
-
 /**
  * Regression coverage for GHSA-mch3-g6rh-gj22.
  *
@@ -35,239 +27,230 @@ use Tests\TestCase;
  *     with the target user via the company_user pivot, matching the
  *     same visibility rule the users list itself applies under FMCS.
  */
-class ActionlogFmcsUserItemScopeTest extends TestCase
+
+namespace Tests\Feature\ActionLogs;
+
+use App\Models\Actionlog;
+use App\Models\Category;
+use App\Models\Company;
+use App\Models\User;
+
+function makeUserInCompanies(Company ...$companies): User
 {
-    private function makeUserInCompanies(Company ...$companies): User
-    {
-        // Users use the company_user pivot for membership; there is no
-        // scalar users.company_id column, so ->for() / ->hasAttached()
-        // factory helpers don't work here. Save through the
-        // company->users() relation the same way HttpCrossCompanyLeakTest
-        // does, then attach any extra companies afterwards.
-        $first = array_shift($companies);
-        $user = $first->users()->save(User::factory()->make());
-        foreach ($companies as $additional) {
-            $user->companies()->attach($additional->id);
-        }
-
-        return $user;
+    // Users use the company_user pivot for membership; there is no
+    // scalar users.company_id column, so ->for() / ->hasAttached()
+    // factory helpers don't work here. Save through the
+    // company->users() relation the same way HttpCrossCompanyLeakTest
+    // does, then attach any extra companies afterwards.
+    $first = array_shift($companies);
+    $user = $first->users()->save(User::factory()->make());
+    foreach ($companies as $additional) {
+        $user->companies()->attach($additional->id);
     }
 
-    private function seedUserItemActionLog(User $targetUser): Actionlog
-    {
-        // The write path stays as-is: User-item rows land with
-        // company_id = NULL by design (there is no single company_id
-        // to assign for a user who may belong to N companies). Force
-        // the shape here rather than triggering an observer, so the
-        // test doesn't depend on which action_type happens to fire.
-        return Actionlog::factory()->create([
-            'item_type' => User::class,
-            'item_id' => $targetUser->id,
-            'company_id' => null,
-        ]);
-    }
-
-    public function test_strict_fmcs_hides_cross_company_user_action_log(): void
-    {
-        // The reporter's exact scenario. CompanyA viewer with users.view
-        // must not see a User-item action_log for a CompanyB-only user.
-        $this->settings->enableMultipleFullCompanySupport();
-        [$companyA, $companyB] = Company::factory()->count(2)->create();
-
-        $viewer = User::factory()->forCompany($companyA)->viewUsers()->create();
-        $targetInB = $this->makeUserInCompanies($companyB);
-
-        $log = $this->seedUserItemActionLog($targetInB);
-
-        $this->actingAs($viewer);
-
-        $visibleIds = Actionlog::query()->pluck('id')->all();
-
-        $this->assertNotContains(
-            $log->id,
-            $visibleIds,
-            'Cross-company User-item action_log leaked to a strict-FMCS viewer.'
-        );
-    }
-
-    public function test_strict_fmcs_shows_same_company_user_action_log(): void
-    {
-        // Positive regression: don't over-hide. Same-company viewer with
-        // users.view must still see the target user's activity trail.
-        $this->settings->enableMultipleFullCompanySupport();
-        $company = Company::factory()->create();
-
-        $viewer = User::factory()->forCompany($company)->viewUsers()->create();
-        $targetInSame = $this->makeUserInCompanies($company);
-
-        $log = $this->seedUserItemActionLog($targetInSame);
-
-        $this->actingAs($viewer);
-
-        $visibleIds = Actionlog::query()->pluck('id')->all();
-
-        $this->assertContains(
-            $log->id,
-            $visibleIds,
-            'Same-company User-item action_log was hidden from a viewer who shares a company with the target.'
-        );
-    }
-
-    public function test_strict_fmcs_shows_action_log_when_viewer_shares_one_of_targets_companies(): void
-    {
-        // Multi-company overlap. Viewer in {A, B}, target in {B} only.
-        // Any shared company should make the row visible.
-        $this->settings->enableMultipleFullCompanySupport();
-        [$companyA, $companyB, $companyC] = Company::factory()->count(3)->create();
-
-        $viewer = User::factory()->forCompany($companyA)->viewUsers()->create();
-        $viewer->companies()->attach($companyB->id);
-
-        $target = $this->makeUserInCompanies($companyB);
-        $log = $this->seedUserItemActionLog($target);
-
-        // Also seed a User in C to confirm C's user isn't leaked.
-        $unrelated = $this->makeUserInCompanies($companyC);
-        $unrelatedLog = $this->seedUserItemActionLog($unrelated);
-
-        $this->actingAs($viewer);
-
-        $visibleIds = Actionlog::query()->pluck('id')->all();
-
-        $this->assertContains($log->id, $visibleIds, 'Shared-company target action_log should be visible.');
-        $this->assertNotContains($unrelatedLog->id, $visibleIds, 'Non-overlapping target action_log should be hidden.');
-    }
-
-    public function test_floater_mode_still_hides_cross_company_user_action_log(): void
-    {
-        // Floater mode makes null-company ITEMS visible to company-scoped
-        // callers, but that policy is about admin-authored config records
-        // that happen to have no company_id. User rows are null-company
-        // for a different reason (pivot-based membership), so the floater
-        // relaxation must not turn User-item PII into a cross-company
-        // leak.
-        $this->settings->enableFloaterMode();
-        [$companyA, $companyB] = Company::factory()->count(2)->create();
-
-        $viewer = User::factory()->forCompany($companyA)->viewUsers()->create();
-        $target = $this->makeUserInCompanies($companyB);
-
-        $log = $this->seedUserItemActionLog($target);
-
-        $this->actingAs($viewer);
-
-        $visibleIds = Actionlog::query()->pluck('id')->all();
-
-        $this->assertNotContains(
-            $log->id,
-            $visibleIds,
-            'Floater mode leaked a cross-company User-item action_log; the pivot-share rule should still gate it.'
-        );
-    }
-
-    public function test_non_user_null_company_action_log_still_visible_cross_company(): void
-    {
-        // Regression guard: the fix must not change existing behavior for
-        // legit global-config null-company rows (Category / Manufacturer /
-        // Statuslabel / etc). Category is used here as a representative;
-        // its table has no company_id column so its action_logs land with
-        // company_id = NULL, same shape as the User case, but is
-        // administrator-authored config rather than user PII.
-        $this->settings->enableMultipleFullCompanySupport();
-        $companyA = Company::factory()->create();
-
-        $viewer = User::factory()->forCompany($companyA)->viewUsers()->create();
-
-        $category = Category::factory()->create();
-        $log = Actionlog::factory()->create([
-            'item_type' => Category::class,
-            'item_id' => $category->id,
-            'company_id' => null,
-        ]);
-
-        $this->actingAs($viewer);
-
-        $visibleIds = Actionlog::query()->pluck('id')->all();
-
-        $this->assertContains(
-            $log->id,
-            $visibleIds,
-            'Non-User null-company action_log (safe global config) should still be visible cross-company under FMCS. Regression check.'
-        );
-    }
-
-    public function test_no_company_viewer_cannot_see_other_companies_user_action_logs(): void
-    {
-        // Strict FMCS (floater off) + viewer with no company_user pivot.
-        // The empty-companies branch of scopeCompanyablesDirectly was
-        // returning whereNull(company_id) for action_logs, which matched
-        // every User-item row on the install.
-        $this->settings->enableMultipleFullCompanySupport();
-        $companyB = Company::factory()->create();
-
-        // Viewer has reports.view, no company membership.
-        $viewer = User::factory()->create([
-            'permissions' => json_encode(['reports.view' => '1']),
-        ]);
-
-        $targetInB = $this->makeUserInCompanies($companyB);
-        $log = $this->seedUserItemActionLog($targetInB);
-
-        $this->actingAs($viewer);
-
-        $this->assertNotContains(
-            $log->id,
-            Actionlog::query()->pluck('id')->all(),
-        );
-    }
-
-    public function test_no_company_viewer_still_sees_global_config_action_logs(): void
-    {
-        // Positive regression: Category/Manufacturer/etc. action_logs
-        // remain cross-company visible to a no-company viewer. Those are
-        // genuinely global config, not tenant data.
-        $this->settings->enableMultipleFullCompanySupport();
-
-        $viewer = User::factory()->create([
-            'permissions' => json_encode(['reports.view' => '1']),
-        ]);
-
-        $category = Category::factory()->create();
-        $log = Actionlog::factory()->create([
-            'item_type' => Category::class,
-            'item_id' => $category->id,
-            'company_id' => null,
-        ]);
-
-        $this->actingAs($viewer);
-
-        $this->assertContains(
-            $log->id,
-            Actionlog::query()->pluck('id')->all(),
-        );
-    }
-
-    public function test_superuser_sees_every_user_item_action_log_regardless_of_company(): void
-    {
-        // Superusers bypass FMCS entirely (Company::scopeCompanyables
-        // short-circuits at the top). This just pins that the User-item
-        // gate we added does not accidentally start hiding rows from
-        // superusers.
-        $this->settings->enableMultipleFullCompanySupport();
-        [$companyA, $companyB] = Company::factory()->count(2)->create();
-
-        $superuser = User::factory()->superuser()->create();
-        $targetInA = $this->makeUserInCompanies($companyA);
-        $targetInB = $this->makeUserInCompanies($companyB);
-
-        $logA = $this->seedUserItemActionLog($targetInA);
-        $logB = $this->seedUserItemActionLog($targetInB);
-
-        $this->actingAs($superuser);
-
-        $visibleIds = Actionlog::query()->pluck('id')->all();
-
-        $this->assertContains($logA->id, $visibleIds);
-        $this->assertContains($logB->id, $visibleIds);
-    }
+    return $user;
 }
+
+function seedUserItemActionLog(User $targetUser): Actionlog
+{
+    // The write path stays as-is: User-item rows land with
+    // company_id = NULL by design (there is no single company_id
+    // to assign for a user who may belong to N companies). Force
+    // the shape here rather than triggering an observer, so the
+    // test doesn't depend on which action_type happens to fire.
+    return Actionlog::factory()->create([
+        'item_type' => User::class,
+        'item_id' => $targetUser->id,
+        'company_id' => null,
+    ]);
+}
+
+test('strict fmcs hides cross company user action log', function () {
+    // The reporter's exact scenario. CompanyA viewer with users.view
+    // must not see a User-item action_log for a CompanyB-only user.
+    $this->settings->enableMultipleFullCompanySupport();
+    [$companyA, $companyB] = Company::factory()->count(2)->create();
+
+    $viewer = User::factory()->forCompany($companyA)->viewUsers()->create();
+    $targetInB = makeUserInCompanies($companyB);
+
+    $log = seedUserItemActionLog($targetInB);
+
+    $this->actingAs($viewer);
+
+    $visibleIds = Actionlog::query()->pluck('id')->all();
+
+    $this->assertNotContains(
+        $log->id,
+        $visibleIds,
+        'Cross-company User-item action_log leaked to a strict-FMCS viewer.'
+    );
+});
+
+test('strict fmcs shows same company user action log', function () {
+    // Positive regression: don't over-hide. Same-company viewer with
+    // users.view must still see the target user's activity trail.
+    $this->settings->enableMultipleFullCompanySupport();
+    $company = Company::factory()->create();
+
+    $viewer = User::factory()->forCompany($company)->viewUsers()->create();
+    $targetInSame = makeUserInCompanies($company);
+
+    $log = seedUserItemActionLog($targetInSame);
+
+    $this->actingAs($viewer);
+
+    $visibleIds = Actionlog::query()->pluck('id')->all();
+
+    $this->assertContains(
+        $log->id,
+        $visibleIds,
+        'Same-company User-item action_log was hidden from a viewer who shares a company with the target.'
+    );
+});
+
+test('strict fmcs shows action log when viewer shares one of targets companies', function () {
+    // Multi-company overlap. Viewer in {A, B}, target in {B} only.
+    // Any shared company should make the row visible.
+    $this->settings->enableMultipleFullCompanySupport();
+    [$companyA, $companyB, $companyC] = Company::factory()->count(3)->create();
+
+    $viewer = User::factory()->forCompany($companyA)->viewUsers()->create();
+    $viewer->companies()->attach($companyB->id);
+
+    $target = makeUserInCompanies($companyB);
+    $log = seedUserItemActionLog($target);
+
+    // Also seed a User in C to confirm C's user isn't leaked.
+    $unrelated = makeUserInCompanies($companyC);
+    $unrelatedLog = seedUserItemActionLog($unrelated);
+
+    $this->actingAs($viewer);
+
+    $visibleIds = Actionlog::query()->pluck('id')->all();
+
+    $this->assertContains($log->id, $visibleIds, 'Shared-company target action_log should be visible.');
+    $this->assertNotContains($unrelatedLog->id, $visibleIds, 'Non-overlapping target action_log should be hidden.');
+});
+
+test('floater mode still hides cross company user action log', function () {
+    // Floater mode makes null-company ITEMS visible to company-scoped
+    // callers, but that policy is about admin-authored config records
+    // that happen to have no company_id. User rows are null-company
+    // for a different reason (pivot-based membership), so the floater
+    // relaxation must not turn User-item PII into a cross-company
+    // leak.
+    $this->settings->enableFloaterMode();
+    [$companyA, $companyB] = Company::factory()->count(2)->create();
+
+    $viewer = User::factory()->forCompany($companyA)->viewUsers()->create();
+    $target = makeUserInCompanies($companyB);
+
+    $log = seedUserItemActionLog($target);
+
+    $this->actingAs($viewer);
+
+    $visibleIds = Actionlog::query()->pluck('id')->all();
+
+    $this->assertNotContains(
+        $log->id,
+        $visibleIds,
+        'Floater mode leaked a cross-company User-item action_log; the pivot-share rule should still gate it.'
+    );
+});
+
+test('non user null company action log still visible cross company', function () {
+    // Regression guard: the fix must not change existing behavior for
+    // legit global-config null-company rows (Category / Manufacturer /
+    // Statuslabel / etc). Category is used here as a representative;
+    // its table has no company_id column so its action_logs land with
+    // company_id = NULL, same shape as the User case, but is
+    // administrator-authored config rather than user PII.
+    $this->settings->enableMultipleFullCompanySupport();
+    $companyA = Company::factory()->create();
+
+    $viewer = User::factory()->forCompany($companyA)->viewUsers()->create();
+
+    $category = Category::factory()->create();
+    $log = Actionlog::factory()->create([
+        'item_type' => Category::class,
+        'item_id' => $category->id,
+        'company_id' => null,
+    ]);
+
+    $this->actingAs($viewer);
+
+    $visibleIds = Actionlog::query()->pluck('id')->all();
+
+    $this->assertContains(
+        $log->id,
+        $visibleIds,
+        'Non-User null-company action_log (safe global config) should still be visible cross-company under FMCS. Regression check.'
+    );
+});
+
+test('no company viewer cannot see other companies user action logs', function () {
+    // Strict FMCS (floater off) + viewer with no company_user pivot.
+    // The empty-companies branch of scopeCompanyablesDirectly was
+    // returning whereNull(company_id) for action_logs, which matched
+    // every User-item row on the install.
+    $this->settings->enableMultipleFullCompanySupport();
+    $companyB = Company::factory()->create();
+
+    // Viewer has reports.view, no company membership.
+    $viewer = User::factory()->create([
+        'permissions' => json_encode(['reports.view' => '1']),
+    ]);
+
+    $targetInB = makeUserInCompanies($companyB);
+    $log = seedUserItemActionLog($targetInB);
+
+    $this->actingAs($viewer);
+
+    expect(Actionlog::query()->pluck('id')->all())->not->toContain($log->id);
+});
+
+test('no company viewer still sees global config action logs', function () {
+    // Positive regression: Category/Manufacturer/etc. action_logs
+    // remain cross-company visible to a no-company viewer. Those are
+    // genuinely global config, not tenant data.
+    $this->settings->enableMultipleFullCompanySupport();
+
+    $viewer = User::factory()->create([
+        'permissions' => json_encode(['reports.view' => '1']),
+    ]);
+
+    $category = Category::factory()->create();
+    $log = Actionlog::factory()->create([
+        'item_type' => Category::class,
+        'item_id' => $category->id,
+        'company_id' => null,
+    ]);
+
+    $this->actingAs($viewer);
+
+    expect(Actionlog::query()->pluck('id')->all())->toContain($log->id);
+});
+
+test('superuser sees every user item action log regardless of company', function () {
+    // Superusers bypass FMCS entirely (Company::scopeCompanyables
+    // short-circuits at the top). This just pins that the User-item
+    // gate we added does not accidentally start hiding rows from
+    // superusers.
+    $this->settings->enableMultipleFullCompanySupport();
+    [$companyA, $companyB] = Company::factory()->count(2)->create();
+
+    $superuser = User::factory()->superuser()->create();
+    $targetInA = makeUserInCompanies($companyA);
+    $targetInB = makeUserInCompanies($companyB);
+
+    $logA = seedUserItemActionLog($targetInA);
+    $logB = seedUserItemActionLog($targetInB);
+
+    $this->actingAs($superuser);
+
+    $visibleIds = Actionlog::query()->pluck('id')->all();
+
+    expect($visibleIds)->toContain($logA->id);
+    expect($visibleIds)->toContain($logB->id);
+});

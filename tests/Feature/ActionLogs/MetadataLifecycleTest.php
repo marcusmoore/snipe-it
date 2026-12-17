@@ -12,197 +12,176 @@ use App\Models\Location;
 use App\Models\User;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
-use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
-use Tests\TestCase;
 
-class MetadataLifecycleTest extends TestCase
-{
-    #[DataProvider('checkoutActions')]
-    public function test_log_configuration_is_consumed_before_the_next_update(ActionType $action): void
-    {
-        $asset = Asset::factory()->create(['name' => 'Before']);
-        $target = User::factory()->create();
-        $location = Location::factory()->create();
-        $asset->name = 'After';
-        $asset->setLogActionType($action);
-        $asset->setLogTarget($target);
-        $asset->setLogNote('Handover');
-        $asset->setLogActionDate('2025-02-03 04:05:06');
-        $asset->setLogQuantity(3);
-        $asset->setLogLocation($location);
-        $asset->setLogFilename('handover.txt');
-        $this->assertTrue($asset->save());
+test('log configuration is consumed before the next update', function (ActionType $action) {
+    $asset = Asset::factory()->create(['name' => 'Before']);
+    $target = User::factory()->create();
+    $location = Location::factory()->create();
+    $asset->name = 'After';
+    $asset->setLogActionType($action);
+    $asset->setLogTarget($target);
+    $asset->setLogNote('Handover');
+    $asset->setLogActionDate('2025-02-03 04:05:06');
+    $asset->setLogQuantity(3);
+    $asset->setLogLocation($location);
+    $asset->setLogFilename('handover.txt');
+    expect($asset->save())->toBeTrue();
 
-        $handover = $asset->assetlog()->where('action_type', $action->value)->sole();
-        $this->assertSame($target->id, $handover->target_id);
-        $this->assertSame('Handover', $handover->note);
-        $this->assertSame('2025-02-03 04:05:06', (string) $handover->action_date);
-        $this->assertSame(3, (int) $handover->quantity);
-        $this->assertSame($location->id, $handover->location_id);
-        $this->assertSame('handover.txt', $handover->filename);
+    $handover = $asset->assetlog()->where('action_type', $action->value)->sole();
+    expect($handover->target_id)->toBe($target->id);
+    expect($handover->note)->toBe('Handover');
+    expect((string) $handover->action_date)->toBe('2025-02-03 04:05:06');
+    expect((int) $handover->quantity)->toBe(3);
+    expect($handover->location_id)->toBe($location->id);
+    expect($handover->filename)->toBe('handover.txt');
 
-        $asset->name = 'Later';
-        $this->assertTrue($asset->save());
+    $asset->name = 'Later';
+    expect($asset->save())->toBeTrue();
 
-        $update = $asset->assetlog()->where('action_type', 'update')->sole();
-        $this->assertNull($update->target_id);
-        $this->assertNull($update->target_type);
-        $this->assertNull($update->note);
-        $this->assertNull($update->location_id);
-        $this->assertNull($update->filename);
-        $this->assertSame(1, (int) $update->quantity);
-        $this->assertNotSame((string) $handover->action_date, (string) $update->action_date);
-        $this->assertSame(['name' => ['old' => 'After', 'new' => 'Later']], json_decode($update->log_meta, true));
-        $this->assertNull($asset->getCheckoutLog());
-        $this->assertHasTheseActionLogs($asset, ['create', $action->value, 'update']);
-    }
+    $update = $asset->assetlog()->where('action_type', 'update')->sole();
+    expect($update->target_id)->toBeNull();
+    expect($update->target_type)->toBeNull();
+    expect($update->note)->toBeNull();
+    expect($update->location_id)->toBeNull();
+    expect($update->filename)->toBeNull();
+    expect((int) $update->quantity)->toBe(1);
+    expect((string) $update->action_date)->not->toBe((string) $handover->action_date);
+    expect(json_decode($update->log_meta, true))->toBe(['name' => ['old' => 'After', 'new' => 'Later']]);
+    expect($asset->getCheckoutLog())->toBeNull();
+    $this->assertHasTheseActionLogs($asset, ['create', $action->value, 'update']);
+})->with(['checkout' => [ActionType::Checkout], 'checkin' => [ActionType::CheckinFrom]]);
 
-    /** @return array<string, array{ActionType}> */
-    public static function checkoutActions(): array
-    {
-        return ['checkout' => [ActionType::Checkout], 'checkin' => [ActionType::CheckinFrom]];
-    }
+test('unsaved changes use the locked database values as the log baseline', function () {
+    $user = User::factory()->create(['first_name' => 'Original', 'jobtitle' => 'Original title']);
+    User::whereKey($user->id)->update(['first_name' => 'Database name', 'jobtitle' => 'Database title']);
+    $user->first_name = 'Unsaved name';
 
-    public function test_unsaved_changes_use_the_locked_database_values_as_the_log_baseline(): void
-    {
-        $user = User::factory()->create(['first_name' => 'Original', 'jobtitle' => 'Original title']);
-        User::whereKey($user->id)->update(['first_name' => 'Database name', 'jobtitle' => 'Database title']);
-        $user->first_name = 'Unsaved name';
+    $log = $user->logAndSave(ActionType::Update, function (User $locked): void {
+        expect($locked->first_name)->toBe('Unsaved name');
+    });
 
-        $log = $user->logAndSave(ActionType::Update, function (User $locked): void {
-            \PHPUnit\Framework\Assert::assertSame('Unsaved name', $locked->first_name);
+    expect($user->fresh()->first_name)->toBe('Unsaved name');
+    expect($user->fresh()->jobtitle)->toBe('Database title');
+    expect(json_decode($log->log_meta, true))->toBe(['first_name' => ['old' => 'Database name', 'new' => 'Unsaved name']]);
+});
+
+test('callback changes override unsaved changes', function () {
+    $user = User::factory()->create(['first_name' => 'Before']);
+    $user->first_name = 'Unsaved';
+
+    $log = $user->logAndSave(ActionType::Update, function (User $locked): void {
+        $locked->first_name = 'Callback';
+    });
+
+    expect($user->fresh()->first_name)->toBe('Callback');
+    expect(json_decode($log->log_meta, true))->toBe(['first_name' => ['old' => 'Before', 'new' => 'Callback']]);
+});
+
+test('audit automatically diffs changes and snapshots unchanged visible fields', function () {
+    Notification::fake();
+    $this->actingAs(User::factory()->superuser()->create());
+    $visible = CustomField::factory()->create(['display_audit' => true]);
+    $hidden = CustomField::factory()->create(['display_audit' => false]);
+    $asset = Asset::factory()->hasMultipleCustomFields([$visible, $hidden])->create([
+        'name' => 'Before', 'last_audit_date' => '2025-01-01 00:00:00',
+    ]);
+    $asset->custom_fill([$visible->db_column => 'Unchanged', $hidden->db_column => 'Hidden']);
+    expect($asset->save())->toBeTrue();
+    $asset->name = 'After';
+    $asset->last_audit_date = '2025-02-01 00:00:00';
+
+    $log = $asset->logAudit('Audit', null);
+
+    expect(json_decode($log->log_meta, true))->toBe([
+        'name' => ['old' => 'Before', 'new' => 'After'],
+        '_audit_snapshot' => [$visible->db_column => 'Unchanged'],
+    ]);
+    expect($asset->fresh()->name)->toBe('After');
+});
+
+test('audit snapshot and diff both contain a changed visible field', function () {
+    Notification::fake();
+    $this->actingAs(User::factory()->superuser()->create());
+    $field = CustomField::factory()->create(['display_audit' => true]);
+    $asset = Asset::factory()->hasMultipleCustomFields([$field])->create();
+    $asset->custom_fill([$field->db_column => 'Before']);
+    expect($asset->save())->toBeTrue();
+    $asset->custom_fill([$field->db_column => 'After']);
+
+    $log = $asset->logAudit(null, null);
+
+    expect(json_decode($log->log_meta, true))->toBe([
+        $field->db_column => ['old' => 'Before', 'new' => 'After'],
+        '_audit_snapshot' => [$field->db_column => 'After'],
+    ]);
+});
+
+test('transferred changes are not saved when the callback fails', function () {
+    $user = User::factory()->create(['first_name' => 'Before']);
+    $user->first_name = 'Unsaved';
+
+    try {
+        $user->logAndSave(ActionType::Update, function (User $locked): void {
+            $locked->saveOrFail();
+            throw new RuntimeException('Callback failed');
         });
-
-        $this->assertSame('Unsaved name', $user->fresh()->first_name);
-        $this->assertSame('Database title', $user->fresh()->jobtitle);
-        $this->assertSame(['first_name' => ['old' => 'Database name', 'new' => 'Unsaved name']], json_decode($log->log_meta, true));
+        $this->fail('The callback failure should propagate.');
+    } catch (RuntimeException $exception) {
+        expect($exception->getMessage())->toBe('Callback failed');
     }
 
-    public function test_callback_changes_override_unsaved_changes(): void
-    {
-        $user = User::factory()->create(['first_name' => 'Before']);
-        $user->first_name = 'Unsaved';
+    expect($user->fresh()->first_name)->toBe('Before');
+    expect($user->first_name)->toBe('Unsaved');
+    $this->assertDatabaseMissing('action_logs', ['item_type' => User::class, 'item_id' => $user->id, 'action_type' => 'update']);
+});
 
-        $log = $user->logAndSave(ActionType::Update, function (User $locked): void {
-            $locked->first_name = 'Callback';
-        });
+test('checkout metadata is saved before its event without an extra update', function () {
+    Notification::fake();
+    $asset = Asset::factory()->create(['name' => 'Before', 'serial' => 'Original serial']);
+    $target = User::factory()->create();
+    $asset->name = 'After';
+    $asset->serial = 'Not shown in checkout metadata';
 
-        $this->assertSame('Callback', $user->fresh()->first_name);
-        $this->assertSame(['first_name' => ['old' => 'Before', 'new' => 'Callback']], json_decode($log->log_meta, true));
+    $log = $asset->logCheckout('Handed over', $target, '2025-02-03 04:05:06');
+    $event = new CheckoutableCheckedOut($asset, $target, null, 'Handed over');
+
+    expect($event->checkoutlog->id)->toBe($log->id);
+    $metadata = json_decode($log->log_meta, true);
+    expect(array_intersect_key($metadata, ['name' => true]))->toBe(['name' => ['old' => 'Before', 'new' => 'After']]);
+    expect($metadata['action_date']['new'])->toBe('2025-02-03 04:05:06');
+    expect($metadata)->not->toHaveKey('serial');
+    expect((string) $log->action_date)->toBe('2025-02-03 04:05:06');
+    expect($asset->fresh()->name)->toBe('After');
+    $this->assertHasTheseActionLogs($asset, ['create', 'checkout']);
+});
+
+test('checkout target validation precedes the model write', function () {
+    $asset = Asset::factory()->create(['name' => 'Before']);
+    $asset->name = 'After';
+    $asset->setLogActionType(ActionType::Checkout);
+
+    try {
+        $asset->save();
+        $this->fail('A checkout requires a persisted target.');
+    } catch (MissingLogTarget $exception) {
+        expect($exception->getMessage())->toBe('All checkout logs require a persisted target.');
     }
 
-    public function test_audit_automatically_diffs_changes_and_snapshots_unchanged_visible_fields(): void
-    {
-        Notification::fake();
-        $this->actingAs(User::factory()->superuser()->create());
-        $visible = CustomField::factory()->create(['display_audit' => true]);
-        $hidden = CustomField::factory()->create(['display_audit' => false]);
-        $asset = Asset::factory()->hasMultipleCustomFields([$visible, $hidden])->create([
-            'name' => 'Before', 'last_audit_date' => '2025-01-01 00:00:00',
-        ]);
-        $asset->custom_fill([$visible->db_column => 'Unchanged', $hidden->db_column => 'Hidden']);
-        $this->assertTrue($asset->save());
-        $asset->name = 'After';
-        $asset->last_audit_date = '2025-02-01 00:00:00';
+    expect($asset->fresh()->name)->toBe('Before');
+    $this->assertHasTheseActionLogs($asset, ['create']);
+});
 
-        $log = $asset->logAudit('Audit', null);
+test('asset checkout and checkin accept string actor ids', function () {
+    Event::fake([CheckoutableCheckedOut::class, CheckoutableCheckedIn::class]);
+    $actor = User::factory()->create();
+    $target = User::factory()->create();
+    $asset = Asset::factory()->create();
 
-        $this->assertSame([
-            'name' => ['old' => 'Before', 'new' => 'After'],
-            '_audit_snapshot' => [$visible->db_column => 'Unchanged'],
-        ], json_decode($log->log_meta, true));
-        $this->assertSame('After', $asset->fresh()->name);
-    }
+    expect($asset->checkOut($target, (string) $actor->id))->toBeTrue();
+    Event::assertDispatched(CheckoutableCheckedOut::class, fn ($event) => $event->checkedOutBy->is($actor));
 
-    public function test_audit_snapshot_and_diff_both_contain_a_changed_visible_field(): void
-    {
-        Notification::fake();
-        $this->actingAs(User::factory()->superuser()->create());
-        $field = CustomField::factory()->create(['display_audit' => true]);
-        $asset = Asset::factory()->hasMultipleCustomFields([$field])->create();
-        $asset->custom_fill([$field->db_column => 'Before']);
-        $this->assertTrue($asset->save());
-        $asset->custom_fill([$field->db_column => 'After']);
-
-        $log = $asset->logAudit(null, null);
-
-        $this->assertSame([
-            $field->db_column => ['old' => 'Before', 'new' => 'After'],
-            '_audit_snapshot' => [$field->db_column => 'After'],
-        ], json_decode($log->log_meta, true));
-    }
-
-    public function test_transferred_changes_are_not_saved_when_the_callback_fails(): void
-    {
-        $user = User::factory()->create(['first_name' => 'Before']);
-        $user->first_name = 'Unsaved';
-
-        try {
-            $user->logAndSave(ActionType::Update, function (User $locked): void {
-                $locked->saveOrFail();
-                throw new RuntimeException('Callback failed');
-            });
-            $this->fail('The callback failure should propagate.');
-        } catch (RuntimeException $exception) {
-            $this->assertSame('Callback failed', $exception->getMessage());
-        }
-
-        $this->assertSame('Before', $user->fresh()->first_name);
-        $this->assertSame('Unsaved', $user->first_name);
-        $this->assertDatabaseMissing('action_logs', ['item_type' => User::class, 'item_id' => $user->id, 'action_type' => 'update']);
-    }
-
-    public function test_checkout_metadata_is_saved_before_its_event_without_an_extra_update(): void
-    {
-        Notification::fake();
-        $asset = Asset::factory()->create(['name' => 'Before', 'serial' => 'Original serial']);
-        $target = User::factory()->create();
-        $asset->name = 'After';
-        $asset->serial = 'Not shown in checkout metadata';
-
-        $log = $asset->logCheckout('Handed over', $target, '2025-02-03 04:05:06');
-        $event = new CheckoutableCheckedOut($asset, $target, null, 'Handed over');
-
-        $this->assertSame($log->id, $event->checkoutlog->id);
-        $metadata = json_decode($log->log_meta, true);
-        $this->assertSame(['name' => ['old' => 'Before', 'new' => 'After']], array_intersect_key($metadata, ['name' => true]));
-        $this->assertSame('2025-02-03 04:05:06', $metadata['action_date']['new']);
-        $this->assertArrayNotHasKey('serial', $metadata);
-        $this->assertSame('2025-02-03 04:05:06', (string) $log->action_date);
-        $this->assertSame('After', $asset->fresh()->name);
-        $this->assertHasTheseActionLogs($asset, ['create', 'checkout']);
-    }
-
-    public function test_checkout_target_validation_precedes_the_model_write(): void
-    {
-        $asset = Asset::factory()->create(['name' => 'Before']);
-        $asset->name = 'After';
-        $asset->setLogActionType(ActionType::Checkout);
-
-        try {
-            $asset->save();
-            $this->fail('A checkout requires a persisted target.');
-        } catch (MissingLogTarget $exception) {
-            $this->assertSame('All checkout logs require a persisted target.', $exception->getMessage());
-        }
-
-        $this->assertSame('Before', $asset->fresh()->name);
-        $this->assertHasTheseActionLogs($asset, ['create']);
-    }
-
-    public function test_asset_checkout_and_checkin_accept_string_actor_ids(): void
-    {
-        Event::fake([CheckoutableCheckedOut::class, CheckoutableCheckedIn::class]);
-        $actor = User::factory()->create();
-        $target = User::factory()->create();
-        $asset = Asset::factory()->create();
-
-        $this->assertTrue($asset->checkOut($target, (string) $actor->id));
-        Event::assertDispatched(CheckoutableCheckedOut::class, fn ($event) => $event->checkedOutBy->is($actor));
-
-        $this->assertTrue($asset->checkIn((string) $actor->id));
-        Event::assertDispatched(CheckoutableCheckedIn::class, fn ($event) => $event->checkedInBy->is($actor));
-        $this->assertHasTheseActionLogs($asset, ['create', 'checkout', 'checkin from']);
-    }
-}
+    expect($asset->checkIn((string) $actor->id))->toBeTrue();
+    Event::assertDispatched(CheckoutableCheckedIn::class, fn ($event) => $event->checkedInBy->is($actor));
+    $this->assertHasTheseActionLogs($asset, ['create', 'checkout', 'checkin from']);
+});
