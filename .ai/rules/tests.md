@@ -60,7 +60,7 @@ In this order:
 2. The file's docblock, if it has one, directly above `namespace` with one blank line between them. This is where a former class docblock goes, and any `//` or `/* */` comment that sat above the class.
 3. `namespace` matching the directory (`Tests\Unit\Actions\Permissions`). Never leave it out, and never invent a namespace that differs from the directory.
 4. `use` imports.
-5. `pest()->group('x');` if the original class had `#[Group('x')]`, then `uses(Trait::class);` on its own line.
+5. `pest()->group('x');` if the original class had `#[Group('x')]`, with one argument per group when it had several (`pest()->group('auditing', 'fmcs');`), then `uses(Trait::class);` on its own line.
 6. File-level `const` and functions.
 7. `beforeEach`.
 8. The tests.
