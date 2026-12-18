@@ -1,10 +1,5 @@
 <?php
 
-namespace Tests\Feature\Auth;
-
-use App\Models\User;
-use Tests\TestCase;
-
 /**
  * Regression for the Passport-personal-access-tokens permission
  * bypass. Passport's default routes at /oauth/personal-access-tokens
@@ -19,67 +14,64 @@ use Tests\TestCase;
  * `can:self.api` gate added. Authorized users still hit the same
  * PersonalAccessTokenController Passport would have used.
  */
-class PassportPersonalAccessTokenGateTest extends TestCase
-{
-    public function test_user_without_self_api_cannot_create_personal_access_token(): void
-    {
-        $user = User::factory()->create(); // default: no self.api permission
 
-        $this->actingAs($user)
-            ->post('/oauth/personal-access-tokens', [
-                'name' => 'bypass-attempt',
-                'scopes' => [],
-            ])
-            ->assertForbidden();
-    }
+namespace Tests\Feature\Auth;
 
-    public function test_user_without_self_api_cannot_list_personal_access_tokens(): void
-    {
-        $user = User::factory()->create();
+use App\Models\User;
 
-        $this->actingAs($user)
-            ->get('/oauth/personal-access-tokens')
-            ->assertForbidden();
-    }
+test('user without self api cannot create personal access token', function () {
+    $user = User::factory()->create(); // default: no self.api permission
 
-    public function test_user_without_self_api_cannot_delete_personal_access_token(): void
-    {
-        $user = User::factory()->create();
+    $this->actingAs($user)
+        ->post('/oauth/personal-access-tokens', [
+            'name' => 'bypass-attempt',
+            'scopes' => [],
+        ])
+        ->assertForbidden();
+});
 
-        $this->actingAs($user)
-            ->delete('/oauth/personal-access-tokens/any-token-id')
-            ->assertForbidden();
-    }
+test('user without self api cannot list personal access tokens', function () {
+    $user = User::factory()->create();
 
-    public function test_unauthenticated_request_is_rejected_by_auth_middleware(): void
-    {
-        // Baseline: the outer `auth` middleware still fires before
-        // the can:self.api gate. Unauthenticated requests get bounced
-        // to login, not silently allowed.
-        $response = $this->post('/oauth/personal-access-tokens', [
-            'name' => 'unauth-attempt',
+    $this->actingAs($user)
+        ->get('/oauth/personal-access-tokens')
+        ->assertForbidden();
+});
+
+test('user without self api cannot delete personal access token', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->delete('/oauth/personal-access-tokens/any-token-id')
+        ->assertForbidden();
+});
+
+test('unauthenticated request is rejected by auth middleware', function () {
+    // Baseline: the outer `auth` middleware still fires before
+    // the can:self.api gate. Unauthenticated requests get bounced
+    // to login, not silently allowed.
+    $response = $this->post('/oauth/personal-access-tokens', [
+        'name' => 'unauth-attempt',
+        'scopes' => [],
+    ]);
+
+    $this->assertContains($response->status(), [302, 401, 403], 'Unauthenticated requests must not receive a 200/2xx');
+});
+
+test('superuser passes the self api gate', function () {
+    // Superusers bypass every gate via AuthServiceProvider's
+    // Gate::before hook, so they must still be able to reach the
+    // controller. The controller itself may fail later in the
+    // test env if no Passport personal access client is
+    // installed; that's a Passport-setup concern, not the gate's.
+    // We only assert the gate lets them through (status != 403).
+    $user = User::factory()->superuser()->create();
+
+    $response = $this->actingAs($user)
+        ->post('/oauth/personal-access-tokens', [
+            'name' => 'authorized-attempt',
             'scopes' => [],
         ]);
 
-        $this->assertContains($response->status(), [302, 401, 403], 'Unauthenticated requests must not receive a 200/2xx');
-    }
-
-    public function test_superuser_passes_the_self_api_gate(): void
-    {
-        // Superusers bypass every gate via AuthServiceProvider's
-        // Gate::before hook, so they must still be able to reach the
-        // controller. The controller itself may fail later in the
-        // test env if no Passport personal access client is
-        // installed; that's a Passport-setup concern, not the gate's.
-        // We only assert the gate lets them through (status != 403).
-        $user = User::factory()->superuser()->create();
-
-        $response = $this->actingAs($user)
-            ->post('/oauth/personal-access-tokens', [
-                'name' => 'authorized-attempt',
-                'scopes' => [],
-            ]);
-
-        $this->assertNotSame(403, $response->status(), 'Superuser must not be blocked by the self.api gate.');
-    }
-}
+    $this->assertNotSame(403, $response->status(), 'Superuser must not be blocked by the self.api gate.');
+});
