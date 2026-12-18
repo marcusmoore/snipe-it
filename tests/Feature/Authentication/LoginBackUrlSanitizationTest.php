@@ -1,12 +1,5 @@
 <?php
 
-namespace Tests\Feature\Authentication;
-
-use App\Http\Controllers\Auth\LoginController;
-use App\Models\User;
-use Illuminate\Support\Facades\Session;
-use Tests\TestCase;
-
 /**
  * LoginController::__construct() stashes the current Referer as session
  * key 'backUrl'. redirectTo() then feeds that value straight into
@@ -17,75 +10,70 @@ use Tests\TestCase;
  * read as defense-in-depth against any future writer that skips the
  * gate.
  */
-class LoginBackUrlSanitizationTest extends TestCase
-{
-    protected function setUp(): void
-    {
-        parent::setUp();
 
-        // CheckForSetup middleware bounces /login to /setup without a
-        // user in the DB. Create one so the constructor actually runs.
-        User::factory()->create();
-    }
+namespace Tests\Feature\Authentication;
 
-    public function test_same_origin_referer_is_stashed_as_backurl_on_login_form_visit()
-    {
-        $safeReferer = config('app.url').'/hardware?status_type=Deployed';
+use App\Http\Controllers\Auth\LoginController;
+use App\Models\User;
+use Illuminate\Support\Facades\Session;
 
-        $this->from($safeReferer)
-            ->get(route('login'))
-            ->assertSessionHas('backUrl', $safeReferer);
-    }
+beforeEach(function () {
+    // CheckForSetup middleware bounces /login to /setup without a
+    // user in the DB. Create one so the constructor actually runs.
+    User::factory()->create();
+});
 
-    public function test_offsite_referer_is_not_stashed_as_backurl_on_login_form_visit()
-    {
-        $this->from('https://evil.example.com/phish')
-            ->get(route('login'))
-            ->assertSessionMissing('backUrl');
-    }
+test('same origin referer is stashed as backurl on login form visit', function () {
+    $safeReferer = config('app.url').'/hardware?status_type=Deployed';
 
-    public function test_javascript_scheme_referer_is_not_stashed()
-    {
-        // URL::previous() falls back to the previous URL or, absent
-        // that, session()['_previous']['url']. Seed it directly so we
-        // can test what happens if a javascript: URL somehow reaches
-        // URL::previous().
-        $this->withSession(['_previous' => ['url' => 'javascript:alert(1)']])
-            ->get(route('login'))
-            ->assertSessionMissing('backUrl');
-    }
+    $this->from($safeReferer)
+        ->get(route('login'))
+        ->assertSessionHas('backUrl', $safeReferer);
+});
 
-    public function test_redirect_to_returns_stashed_same_origin_url()
-    {
-        // Construct first — the constructor writes its own backUrl from
-        // URL::previous(). Then override the session slot with the
-        // scenario we're actually asserting on.
-        $controller = app(LoginController::class);
+test('offsite referer is not stashed as backurl on login form visit', function () {
+    $this->from('https://evil.example.com/phish')
+        ->get(route('login'))
+        ->assertSessionMissing('backUrl');
+});
 
-        $safeReferer = config('app.url').'/hardware?status_type=Deployed';
-        Session::put('backUrl', $safeReferer);
+test('javascript scheme referer is not stashed', function () {
+    // URL::previous() falls back to the previous URL or, absent
+    // that, session()['_previous']['url']. Seed it directly so we
+    // can test what happens if a javascript: URL somehow reaches
+    // URL::previous().
+    $this->withSession(['_previous' => ['url' => 'javascript:alert(1)']])
+        ->get(route('login'))
+        ->assertSessionMissing('backUrl');
+});
 
-        $this->assertSame($safeReferer, $controller->redirectTo());
-    }
+test('redirect to returns stashed same origin url', function () {
+    // Construct first — the constructor writes its own backUrl from
+    // URL::previous(). Then override the session slot with the
+    // scenario we're actually asserting on.
+    $controller = app(LoginController::class);
 
-    public function test_redirect_to_falls_back_when_backurl_is_missing()
-    {
-        $controller = app(LoginController::class);
+    $safeReferer = config('app.url').'/hardware?status_type=Deployed';
+    Session::put('backUrl', $safeReferer);
 
-        Session::forget('backUrl');
+    expect($controller->redirectTo())->toBe($safeReferer);
+});
 
-        // Default is $this->redirectTo = '/' (see LoginController).
-        $this->assertSame('/', $controller->redirectTo());
-    }
+test('redirect to falls back when backurl is missing', function () {
+    $controller = app(LoginController::class);
 
-    public function test_redirect_to_ignores_poisoned_backurl()
-    {
-        // Defense-in-depth: if a future writer skips the write-side
-        // gate, the read here still keeps the redirect on-domain.
-        $controller = app(LoginController::class);
+    Session::forget('backUrl');
 
-        Session::put('backUrl', 'https://evil.example.com/steal-session');
+    // Default is $this->redirectTo = '/' (see LoginController).
+    expect($controller->redirectTo())->toBe('/');
+});
 
-        $this->assertSame('/', $controller->redirectTo());
-    }
-}
+test('redirect to ignores poisoned backurl', function () {
+    // Defense-in-depth: if a future writer skips the write-side
+    // gate, the read here still keeps the redirect on-domain.
+    $controller = app(LoginController::class);
+
+    Session::put('backUrl', 'https://evil.example.com/steal-session');
+
+    expect($controller->redirectTo())->toBe('/');
+});

@@ -1,11 +1,5 @@
 <?php
 
-namespace Tests\Feature\Authentication;
-
-use App\Models\User;
-use Illuminate\Support\Facades\Auth;
-use Tests\TestCase;
-
 /**
  * Pins that soft-deleting a user cuts off their existing Passport tokens
  * at the auth:api layer.
@@ -33,31 +27,31 @@ use Tests\TestCase;
  * can authenticate past auth:api, which means no REST or MCP request
  * from that user can succeed.
  */
-class SoftDeletedUserApiAccessTest extends TestCase
-{
-    public function test_trashed_user_is_hidden_from_default_eloquent_query(): void
-    {
-        $user = User::factory()->create();
-        $user->delete();
 
-        $this->assertNull(User::find($user->id));
-        $this->assertNotNull(User::withTrashed()->find($user->id));
-    }
+namespace Tests\Feature\Authentication;
 
-    public function test_eloquent_user_provider_cannot_retrieve_trashed_user(): void
-    {
-        $user = User::factory()->create();
-        $id = $user->id;
+use App\Models\User;
+use Illuminate\Support\Facades\Auth;
 
-        $provider = Auth::createUserProvider('users');
-        $this->assertNotNull($provider->retrieveById($id));
+test('trashed user is hidden from default eloquent query', function () {
+    $user = User::factory()->create();
+    $user->delete();
 
-        $user->delete();
+    expect(User::find($user->id))->toBeNull();
+    expect(User::withTrashed()->find($user->id))->not->toBeNull();
+});
 
-        $this->assertNull(
-            $provider->retrieveById($id),
-            'EloquentUserProvider::retrieveById must return null for a soft-deleted user. '.
-            'This is the invariant Passport TokenGuard relies on to refuse tokens for deleted accounts.'
-        );
-    }
-}
+test('eloquent user provider cannot retrieve trashed user', function () {
+    $user = User::factory()->create();
+    $id = $user->id;
+
+    $provider = Auth::createUserProvider('users');
+    expect($provider->retrieveById($id))->not->toBeNull();
+
+    $user->delete();
+
+    expect($provider->retrieveById($id))->toBeNull(
+        'EloquentUserProvider::retrieveById must return null for a soft-deleted user. '.
+        'This is the invariant Passport TokenGuard relies on to refuse tokens for deleted accounts.'
+    );
+});
