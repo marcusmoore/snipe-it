@@ -1,10 +1,5 @@
 <?php
 
-namespace Tests\Feature\Assets;
-
-use App\Models\Asset;
-use Tests\TestCase;
-
 /**
  * Regression test for RB-22492. Several AssetQueryBuilder scopes used
  * to filter on bare, un-table-qualified column names. They work in
@@ -18,50 +13,47 @@ use Tests\TestCase;
  * Pin each scope + TextSearch pairing here so a future unqualified
  * where in any scope on this builder is caught before shipping.
  */
-class AssetDeployedTextSearchTest extends TestCase
-{
-    public function test_deployed_combined_with_text_search_counts_without_sql_error(): void
-    {
-        Asset::factory()->count(3)->create();
 
-        $count = Asset::query()->deployed()->TextSearch('anything')->count();
+namespace Tests\Feature\Assets;
 
-        $this->assertIsInt($count);
-    }
+use App\Models\Asset;
 
-    public function test_hardware_combined_with_text_search_counts_without_sql_error(): void
-    {
-        Asset::factory()->count(3)->create();
+test('deployed combined with text search counts without sql error', function () {
+    Asset::factory()->count(3)->create();
 
-        $count = Asset::query()->hardware()->TextSearch('anything')->count();
+    $count = Asset::query()->deployed()->TextSearch('anything')->count();
 
-        $this->assertIsInt($count);
-    }
+    expect($count)->toBeInt();
+});
 
-    public function test_not_yet_accepted_combined_with_text_search_counts_without_sql_error(): void
-    {
-        Asset::factory()->count(3)->create();
+test('hardware combined with text search counts without sql error', function () {
+    Asset::factory()->count(3)->create();
 
-        $count = Asset::query()->notYetAccepted()->TextSearch('anything')->count();
+    $count = Asset::query()->hardware()->TextSearch('anything')->count();
 
-        $this->assertIsInt($count);
-    }
+    expect($count)->toBeInt();
+});
 
-    public function test_rejected_combined_with_text_search_counts_without_sql_error(): void
-    {
-        Asset::factory()->count(3)->create();
+test('not yet accepted combined with text search counts without sql error', function () {
+    Asset::factory()->count(3)->create();
 
-        $count = Asset::query()->rejected()->TextSearch('anything')->count();
+    $count = Asset::query()->notYetAccepted()->TextSearch('anything')->count();
 
-        $this->assertIsInt($count);
-    }
+    expect($count)->toBeInt();
+});
 
-    public function test_accepted_combined_with_text_search_counts_without_sql_error(): void
-    {
-        Asset::factory()->count(3)->create();
+test('rejected combined with text search counts without sql error', function () {
+    Asset::factory()->count(3)->create();
 
-        $count = Asset::query()->accepted()->TextSearch('anything')->count();
+    $count = Asset::query()->rejected()->TextSearch('anything')->count();
 
-        $this->assertIsInt($count);
-    }
-}
+    expect($count)->toBeInt();
+});
+
+test('accepted combined with text search counts without sql error', function () {
+    Asset::factory()->count(3)->create();
+
+    $count = Asset::query()->accepted()->TextSearch('anything')->count();
+
+    expect($count)->toBeInt();
+});

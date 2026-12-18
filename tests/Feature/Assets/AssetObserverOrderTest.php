@@ -1,14 +1,5 @@
 <?php
 
-namespace Tests\Feature\Assets;
-
-use App\Models\Asset;
-use App\Models\Order;
-use App\Models\OrderItem;
-use App\Models\Supplier;
-use App\Models\User;
-use Tests\TestCase;
-
 /**
  * AssetObserver::created writes a matching Order + OrderItem for every
  * new asset regardless of how the asset arrived (web form, API, CSV
@@ -16,207 +7,202 @@ use Tests\TestCase;
  * populated order_number shares the Order row with same-tuple assets,
  * a blank one gets its own Order per event.
  */
-class AssetObserverOrderTest extends TestCase
-{
-    public function test_asset_create_with_order_number_writes_matching_order_and_order_item(): void
-    {
-        $actor = User::factory()->createAssets()->create();
-        $supplier = Supplier::factory()->create();
 
-        $asset = Asset::factory()->create([
-            'created_by' => $actor->id,
-            'company_id' => $actor->company_id,
-            'supplier_id' => $supplier->id,
-            'order_number' => 'PO-OBS-1',
-            'purchase_date' => '2026-04-01',
-            'purchase_cost' => 199.99,
-        ]);
+namespace Tests\Feature\Assets;
 
-        $line = OrderItem::where('item_type', Asset::class)
-            ->where('item_id', $asset->id)
-            ->firstOrFail();
+use App\Models\Asset;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\Supplier;
+use App\Models\User;
 
-        $this->assertSame(1, (int) $line->qty);
-        $this->assertEquals(199.99, (float) $line->price);
+test('asset create with order number writes matching order and order item', function () {
+    $actor = User::factory()->createAssets()->create();
+    $supplier = Supplier::factory()->create();
 
-        $order = Order::findOrFail($line->order_id);
-        $this->assertSame('PO-OBS-1', $order->order_number);
-        $this->assertSame($supplier->id, (int) $order->supplier_id);
-        $this->assertSame($actor->company_id, $order->company_id);
-        $this->assertSame('2026-04-01', $order->purchase_date->toDateString());
-    }
+    $asset = Asset::factory()->create([
+        'created_by' => $actor->id,
+        'company_id' => $actor->company_id,
+        'supplier_id' => $supplier->id,
+        'order_number' => 'PO-OBS-1',
+        'purchase_date' => '2026-04-01',
+        'purchase_cost' => 199.99,
+    ]);
 
-    public function test_two_assets_with_same_order_tuple_share_one_order_row(): void
-    {
-        $actor = User::factory()->createAssets()->create();
-        $supplier = Supplier::factory()->create();
+    $line = OrderItem::where('item_type', Asset::class)
+        ->where('item_id', $asset->id)
+        ->firstOrFail();
 
-        $shared = [
-            'created_by' => $actor->id,
-            'company_id' => $actor->company_id,
-            'supplier_id' => $supplier->id,
-            'order_number' => 'PO-OBS-SHARED',
-            'purchase_date' => '2026-04-02',
-        ];
+    expect((int) $line->qty)->toBe(1);
+    expect((float) $line->price)->toEqual(199.99);
 
-        $first = Asset::factory()->create($shared + ['purchase_cost' => 100]);
-        $second = Asset::factory()->create($shared + ['purchase_cost' => 200]);
+    $order = Order::findOrFail($line->order_id);
+    expect($order->order_number)->toBe('PO-OBS-1');
+    expect((int) $order->supplier_id)->toBe($supplier->id);
+    expect($order->company_id)->toBe($actor->company_id);
+    expect($order->purchase_date->toDateString())->toBe('2026-04-01');
+});
 
-        $orders = Order::where('order_number', 'PO-OBS-SHARED')
-            ->where('supplier_id', $supplier->id)
-            ->where('company_id', $actor->company_id)
-            ->get();
+test('two assets with same order tuple share one order row', function () {
+    $actor = User::factory()->createAssets()->create();
+    $supplier = Supplier::factory()->create();
 
-        $this->assertCount(1, $orders, 'Same (order_number, supplier, company) tuple must dedupe.');
+    $shared = [
+        'created_by' => $actor->id,
+        'company_id' => $actor->company_id,
+        'supplier_id' => $supplier->id,
+        'order_number' => 'PO-OBS-SHARED',
+        'purchase_date' => '2026-04-02',
+    ];
 
-        $lineIds = OrderItem::where('item_type', Asset::class)
-            ->whereIn('item_id', [$first->id, $second->id])
-            ->pluck('order_id')
-            ->unique()
-            ->values();
+    $first = Asset::factory()->create($shared + ['purchase_cost' => 100]);
+    $second = Asset::factory()->create($shared + ['purchase_cost' => 200]);
 
-        $this->assertCount(1, $lineIds);
-        $this->assertSame($orders->first()->id, (int) $lineIds->first());
-    }
+    $orders = Order::where('order_number', 'PO-OBS-SHARED')
+        ->where('supplier_id', $supplier->id)
+        ->where('company_id', $actor->company_id)
+        ->get();
 
-    public function test_blank_order_number_creates_a_distinct_order_per_asset(): void
-    {
-        $actor = User::factory()->createAssets()->create();
-        $supplier = Supplier::factory()->create();
-        $ordersBefore = Order::count();
+    expect($orders)->toHaveCount(1, 'Same (order_number, supplier, company) tuple must dedupe.');
 
-        $shared = [
-            'created_by' => $actor->id,
-            'company_id' => $actor->company_id,
-            'supplier_id' => $supplier->id,
-            'order_number' => null,
-        ];
+    $lineIds = OrderItem::where('item_type', Asset::class)
+        ->whereIn('item_id', [$first->id, $second->id])
+        ->pluck('order_id')
+        ->unique()
+        ->values();
 
-        Asset::factory()->create($shared);
-        Asset::factory()->create($shared);
+    expect($lineIds)->toHaveCount(1);
+    expect((int) $lineIds->first())->toBe($orders->first()->id);
+});
 
-        // Blank order_number = distinct transaction, so both assets get
-        // their own Order rows even though supplier + company match.
-        $this->assertSame($ordersBefore + 2, Order::count());
-    }
+test('blank order number creates a distinct order per asset', function () {
+    $actor = User::factory()->createAssets()->create();
+    $supplier = Supplier::factory()->create();
+    $ordersBefore = Order::count();
 
-    public function test_asset_purchase_cost_change_syncs_to_linked_order_item(): void
-    {
-        // #19564 sync: editing purchase_cost on a saved asset (single
-        // edit, bulk edit, importer update, or API) must write through
-        // to the linked OrderItem's price so order-side reads don't
-        // diverge from the current asset row.
-        $supplier = Supplier::factory()->create();
+    $shared = [
+        'created_by' => $actor->id,
+        'company_id' => $actor->company_id,
+        'supplier_id' => $supplier->id,
+        'order_number' => null,
+    ];
 
-        $asset = Asset::factory()->create([
-            'supplier_id' => $supplier->id,
-            'order_number' => 'PO-EDIT-COST',
-            'purchase_cost' => 100.00,
-        ]);
+    Asset::factory()->create($shared);
+    Asset::factory()->create($shared);
 
-        $asset->purchase_cost = 175.50;
-        $asset->save();
+    // Blank order_number = distinct transaction, so both assets get
+    // their own Order rows even though supplier + company match.
+    expect(Order::count())->toBe($ordersBefore + 2);
+});
 
-        $line = OrderItem::where('item_type', Asset::class)
-            ->where('item_id', $asset->id)
-            ->firstOrFail();
+test('asset purchase cost change syncs to linked order item', function () {
+    // #19564 sync: editing purchase_cost on a saved asset (single
+    // edit, bulk edit, importer update, or API) must write through
+    // to the linked OrderItem's price so order-side reads don't
+    // diverge from the current asset row.
+    $supplier = Supplier::factory()->create();
 
-        $this->assertEquals(175.50, (float) $line->price);
-    }
+    $asset = Asset::factory()->create([
+        'supplier_id' => $supplier->id,
+        'order_number' => 'PO-EDIT-COST',
+        'purchase_cost' => 100.00,
+    ]);
 
-    public function test_asset_order_number_change_repoints_line_and_cleans_up_orphan(): void
-    {
-        // Rename an asset's order_number. The asset's OrderItem must
-        // detach from the old Order, attach to a firstOrNew'd Order
-        // matching the new (order_number, supplier_id, company_id)
-        // tuple, and the old Order must be deleted when it's left
-        // with no other OrderItems.
-        $supplier = Supplier::factory()->create();
+    $asset->purchase_cost = 175.50;
+    $asset->save();
 
-        $asset = Asset::factory()->create([
-            'supplier_id' => $supplier->id,
-            'order_number' => 'PO-OLD',
-        ]);
+    $line = OrderItem::where('item_type', Asset::class)
+        ->where('item_id', $asset->id)
+        ->firstOrFail();
 
-        $oldOrderId = OrderItem::where('item_type', Asset::class)
-            ->where('item_id', $asset->id)
-            ->value('order_id');
+    expect((float) $line->price)->toEqual(175.50);
+});
 
-        $this->assertNotNull(Order::find($oldOrderId));
+test('asset order number change repoints line and cleans up orphan', function () {
+    // Rename an asset's order_number. The asset's OrderItem must
+    // detach from the old Order, attach to a firstOrNew'd Order
+    // matching the new (order_number, supplier_id, company_id)
+    // tuple, and the old Order must be deleted when it's left
+    // with no other OrderItems.
+    $supplier = Supplier::factory()->create();
 
-        $asset->order_number = 'PO-NEW';
-        $asset->save();
+    $asset = Asset::factory()->create([
+        'supplier_id' => $supplier->id,
+        'order_number' => 'PO-OLD',
+    ]);
 
-        $line = OrderItem::where('item_type', Asset::class)
-            ->where('item_id', $asset->id)
-            ->firstOrFail();
+    $oldOrderId = OrderItem::where('item_type', Asset::class)
+        ->where('item_id', $asset->id)
+        ->value('order_id');
 
-        $newOrder = Order::find($line->order_id);
+    expect(Order::find($oldOrderId))->not->toBeNull();
 
-        $this->assertSame('PO-NEW', $newOrder->order_number);
-        $this->assertNotSame($oldOrderId, $line->order_id);
-        $this->assertNull(Order::find($oldOrderId), 'The old Order should be deleted after the only OrderItem moves away.');
-    }
+    $asset->order_number = 'PO-NEW';
+    $asset->save();
 
-    public function test_asset_order_number_change_preserves_old_order_when_it_has_siblings(): void
-    {
-        // Two assets share PO-SHARED. Rename asset A to PO-NEW. Old
-        // Order (PO-SHARED) must survive because asset B still points
-        // at it.
-        $supplier = Supplier::factory()->create();
+    $line = OrderItem::where('item_type', Asset::class)
+        ->where('item_id', $asset->id)
+        ->firstOrFail();
 
-        $assetA = Asset::factory()->create([
-            'supplier_id' => $supplier->id,
-            'order_number' => 'PO-SHARED',
-        ]);
-        $assetB = Asset::factory()->create([
-            'supplier_id' => $supplier->id,
-            'company_id' => $assetA->company_id,
-            'order_number' => 'PO-SHARED',
-        ]);
+    $newOrder = Order::find($line->order_id);
 
-        $sharedOrderId = OrderItem::where('item_type', Asset::class)
-            ->where('item_id', $assetA->id)
-            ->value('order_id');
+    expect($newOrder->order_number)->toBe('PO-NEW');
+    expect($line->order_id)->not->toBe($oldOrderId);
+    expect(Order::find($oldOrderId))->toBeNull('The old Order should be deleted after the only OrderItem moves away.');
+});
 
-        $this->assertSame(
-            $sharedOrderId,
-            OrderItem::where('item_type', Asset::class)->where('item_id', $assetB->id)->value('order_id'),
-            'Precondition: both assets share the same Order.',
-        );
+test('asset order number change preserves old order when it has siblings', function () {
+    // Two assets share PO-SHARED. Rename asset A to PO-NEW. Old
+    // Order (PO-SHARED) must survive because asset B still points
+    // at it.
+    $supplier = Supplier::factory()->create();
 
-        $assetA->order_number = 'PO-NEW';
-        $assetA->save();
+    $assetA = Asset::factory()->create([
+        'supplier_id' => $supplier->id,
+        'order_number' => 'PO-SHARED',
+    ]);
+    $assetB = Asset::factory()->create([
+        'supplier_id' => $supplier->id,
+        'company_id' => $assetA->company_id,
+        'order_number' => 'PO-SHARED',
+    ]);
 
-        $this->assertNotNull(Order::find($sharedOrderId), 'The old Order must survive because asset B still references it.');
-    }
+    $sharedOrderId = OrderItem::where('item_type', Asset::class)
+        ->where('item_id', $assetA->id)
+        ->value('order_id');
 
-    public function test_unrelated_save_does_not_touch_the_linked_order_item(): void
-    {
-        // Sanity: touching a field other than purchase_cost /
-        // order_number leaves the OrderItem's price and order_id
-        // completely untouched.
-        $supplier = Supplier::factory()->create();
+    expect(OrderItem::where('item_type', Asset::class)->where('item_id', $assetB->id)->value('order_id'))->toBe($sharedOrderId, 'Precondition: both assets share the same Order.');
 
-        $asset = Asset::factory()->create([
-            'supplier_id' => $supplier->id,
-            'order_number' => 'PO-NOTES',
-            'purchase_cost' => 42.00,
-        ]);
+    $assetA->order_number = 'PO-NEW';
+    $assetA->save();
 
-        $originalLine = OrderItem::where('item_type', Asset::class)
-            ->where('item_id', $asset->id)
-            ->firstOrFail();
+    $this->assertNotNull(Order::find($sharedOrderId), 'The old Order must survive because asset B still references it.');
+});
 
-        $asset->notes = 'edited notes';
-        $asset->save();
+test('unrelated save does not touch the linked order item', function () {
+    // Sanity: touching a field other than purchase_cost /
+    // order_number leaves the OrderItem's price and order_id
+    // completely untouched.
+    $supplier = Supplier::factory()->create();
 
-        $freshLine = OrderItem::where('item_type', Asset::class)
-            ->where('item_id', $asset->id)
-            ->firstOrFail();
+    $asset = Asset::factory()->create([
+        'supplier_id' => $supplier->id,
+        'order_number' => 'PO-NOTES',
+        'purchase_cost' => 42.00,
+    ]);
 
-        $this->assertSame($originalLine->id, $freshLine->id);
-        $this->assertSame($originalLine->order_id, $freshLine->order_id);
-        $this->assertEquals((float) $originalLine->price, (float) $freshLine->price);
-    }
-}
+    $originalLine = OrderItem::where('item_type', Asset::class)
+        ->where('item_id', $asset->id)
+        ->firstOrFail();
+
+    $asset->notes = 'edited notes';
+    $asset->save();
+
+    $freshLine = OrderItem::where('item_type', Asset::class)
+        ->where('item_id', $asset->id)
+        ->firstOrFail();
+
+    expect($freshLine->id)->toBe($originalLine->id);
+    expect($freshLine->order_id)->toBe($originalLine->order_id);
+    expect((float) $freshLine->price)->toEqual((float) $originalLine->price);
+});
