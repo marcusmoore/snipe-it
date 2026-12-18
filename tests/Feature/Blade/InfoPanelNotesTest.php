@@ -10,112 +10,104 @@ use DOMDocument;
 use DOMElement;
 use DOMXPath;
 use Illuminate\Support\Facades\Blade;
-use PHPUnit\Framework\Attributes\TestWith;
-use Tests\TestCase;
 
-class InfoPanelNotesTest extends TestCase
+function render_info_panel(?string $notes, string $modelClass = Asset::class): DOMXPath
 {
-    #[TestWith([Asset::class], 'asset')]
-    #[TestWith([Accessory::class], 'accessory')]
-    #[TestWith([License::class], 'license')]
-    public function test_notes_preserve_text_after_an_unclosed_html_tag(string $modelClass): void
-    {
-        $notes = "prefix <unfinished\nRemaining details";
+    test()->actingAs(User::factory()->superuser()->create());
+    $item = $modelClass::factory()->create(['notes' => $notes]);
+    $html = Blade::render('<x-info-panel :infoPanelObj="$item" />', ['item' => $item]);
 
-        $document = $this->render_info_panel($notes, $modelClass);
-        $element = $this->notes_element($document);
+    $document = new DOMDocument;
+    $document->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NOERROR | LIBXML_NOWARNING);
 
-        $this->assertSame($notes, $element->textContent);
-        $this->assertSame(1, $element->getElementsByTagName('br')->length);
-        $this->assertSame(1, $document->query('//*[@data-clipboard-target=".js-copy-notes"]')->length);
-    }
-
-    public function test_notes_keep_inline_markdown_formatting(): void
-    {
-        $element = $this->notes_element($this->render_info_panel(
-            '**Warning** *important* `a<b & c` [Manual](https://example.com)'
-        ));
-
-        $this->assertSame('Warning', $element->getElementsByTagName('strong')->item(0)?->textContent);
-        $this->assertSame('important', $element->getElementsByTagName('em')->item(0)?->textContent);
-        $this->assertSame('a<b & c', $element->getElementsByTagName('code')->item(0)?->textContent);
-        $link = $element->getElementsByTagName('a')->item(0);
-        $this->assertInstanceOf(DOMElement::class, $link);
-        $this->assertSame('https://example.com', $link->getAttribute('href'));
-        $this->assertSame('Warning important a<b & c Manual', $element->textContent);
-        $this->assertSame(0, $element->getElementsByTagName('p')->length);
-    }
-
-    #[TestWith(['<script>alert(1)</script>'], 'script tag')]
-    #[TestWith(['<img src=x onerror=alert(1)>'], 'event handler')]
-    #[TestWith(['Δοκιμή <value> & "quoted" > end'], 'technical text')]
-    #[TestWith(['Symbols: < > & "quoted"'], 'plain text')]
-    public function test_notes_escape_html_without_removing_text(string $notes): void
-    {
-        $element = $this->notes_element($this->render_info_panel($notes));
-
-        $this->assertSame($notes, $element->textContent);
-        $this->assertSame(0, $element->getElementsByTagName('*')->length);
-    }
-
-    public function test_notes_do_not_render_unsafe_links(): void
-    {
-        $element = $this->notes_element($this->render_info_panel('[Unsafe](javascript:alert%281%29)'));
-
-        $this->assertSame('Unsafe', $element->textContent);
-        foreach ($element->getElementsByTagName('a') as $link) {
-            $this->assertStringNotContainsString('javascript:', strtolower($link->getAttribute('href')));
-        }
-    }
-
-    #[TestWith(["First\nSecond\nThird"], 'LF')]
-    #[TestWith(["First\r\nSecond\r\nThird"], 'CRLF')]
-    #[TestWith(["First\n\nThird"], 'blank line')]
-    public function test_notes_preserve_line_breaks_without_doubling_them(string $notes): void
-    {
-        $element = $this->notes_element($this->render_info_panel($notes));
-
-        $this->assertSame(str_replace("\r\n", "\n", $notes), $element->textContent);
-        $this->assertSame(2, $element->getElementsByTagName('br')->length);
-    }
-
-    public function test_markdown_hard_breaks_are_not_doubled(): void
-    {
-        $element = $this->notes_element($this->render_info_panel("First  \nSecond"));
-
-        $this->assertSame("First\nSecond", $element->textContent);
-        $this->assertSame(1, $element->getElementsByTagName('br')->length);
-    }
-
-    #[TestWith([''], 'empty string')]
-    #[TestWith([null], 'null')]
-    public function test_empty_notes_do_not_render_a_notes_entry(?string $notes): void
-    {
-        $document = $this->render_info_panel($notes);
-
-        $this->assertSame(0, $document->query('//span[@class="js-copy-notes"]')->length);
-        $this->assertSame(0, $document->query('//*[@data-clipboard-target=".js-copy-notes"]')->length);
-    }
-
-    private function render_info_panel(?string $notes, string $modelClass = Asset::class): DOMXPath
-    {
-        $this->actingAs(User::factory()->superuser()->create());
-        $item = $modelClass::factory()->create(['notes' => $notes]);
-        $html = Blade::render('<x-info-panel :infoPanelObj="$item" />', ['item' => $item]);
-
-        $document = new DOMDocument;
-        $document->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NOERROR | LIBXML_NOWARNING);
-
-        return new DOMXPath($document);
-    }
-
-    private function notes_element(DOMXPath $document): DOMElement
-    {
-        $elements = $document->query('//span[@class="js-copy-notes"]');
-        $this->assertSame(1, $elements->length);
-        $element = $elements->item(0);
-        $this->assertInstanceOf(DOMElement::class, $element);
-
-        return $element;
-    }
+    return new DOMXPath($document);
 }
+
+function notes_element(DOMXPath $document): DOMElement
+{
+    $elements = $document->query('//span[@class="js-copy-notes"]');
+    expect($elements->length)->toBe(1);
+    $element = $elements->item(0);
+    expect($element)->toBeInstanceOf(DOMElement::class);
+
+    return $element;
+}
+
+test('notes preserve text after an unclosed html tag', function (string $modelClass) {
+    $notes = "prefix <unfinished\nRemaining details";
+
+    $document = render_info_panel($notes, $modelClass);
+    $element = notes_element($document);
+
+    expect($element->textContent)->toBe($notes);
+    expect($element->getElementsByTagName('br')->length)->toBe(1);
+    expect($document->query('//*[@data-clipboard-target=".js-copy-notes"]')->length)->toBe(1);
+})->with([
+    'asset' => [Asset::class],
+    'accessory' => [Accessory::class],
+    'license' => [License::class],
+]);
+
+test('notes keep inline markdown formatting', function () {
+    $element = notes_element(render_info_panel(
+        '**Warning** *important* `a<b & c` [Manual](https://example.com)'
+    ));
+
+    expect($element->getElementsByTagName('strong')->item(0)?->textContent)->toBe('Warning');
+    expect($element->getElementsByTagName('em')->item(0)?->textContent)->toBe('important');
+    expect($element->getElementsByTagName('code')->item(0)?->textContent)->toBe('a<b & c');
+    $link = $element->getElementsByTagName('a')->item(0);
+    expect($link)->toBeInstanceOf(DOMElement::class);
+    expect($link->getAttribute('href'))->toBe('https://example.com');
+    expect($element->textContent)->toBe('Warning important a<b & c Manual');
+    expect($element->getElementsByTagName('p')->length)->toBe(0);
+});
+
+test('notes escape html without removing text', function (string $notes) {
+    $element = notes_element(render_info_panel($notes));
+
+    expect($element->textContent)->toBe($notes);
+    expect($element->getElementsByTagName('*')->length)->toBe(0);
+})->with([
+    'script tag' => ['<script>alert(1)</script>'],
+    'event handler' => ['<img src=x onerror=alert(1)>'],
+    'technical text' => ['Δοκιμή <value> & "quoted" > end'],
+    'plain text' => ['Symbols: < > & "quoted"'],
+]);
+
+test('notes do not render unsafe links', function () {
+    $element = notes_element(render_info_panel('[Unsafe](javascript:alert%281%29)'));
+
+    expect($element->textContent)->toBe('Unsafe');
+    foreach ($element->getElementsByTagName('a') as $link) {
+        expect(strtolower($link->getAttribute('href')))->not->toContain('javascript:');
+    }
+});
+
+test('notes preserve line breaks without doubling them', function (string $notes) {
+    $element = notes_element(render_info_panel($notes));
+
+    expect($element->textContent)->toBe(str_replace("\r\n", "\n", $notes));
+    expect($element->getElementsByTagName('br')->length)->toBe(2);
+})->with([
+    'LF' => ["First\nSecond\nThird"],
+    'CRLF' => ["First\r\nSecond\r\nThird"],
+    'blank line' => ["First\n\nThird"],
+]);
+
+test('markdown hard breaks are not doubled', function () {
+    $element = notes_element(render_info_panel("First  \nSecond"));
+
+    expect($element->textContent)->toBe("First\nSecond");
+    expect($element->getElementsByTagName('br')->length)->toBe(1);
+});
+
+test('empty notes do not render a notes entry', function (?string $notes) {
+    $document = render_info_panel($notes);
+
+    expect($document->query('//span[@class="js-copy-notes"]')->length)->toBe(0);
+    expect($document->query('//*[@data-clipboard-target=".js-copy-notes"]')->length)->toBe(0);
+})->with([
+    'empty string' => [''],
+    'null' => [null],
+]);

@@ -5,236 +5,218 @@ namespace Tests\Feature\Blade;
 use App\Http\Middleware\CheckForDebug;
 use App\Http\Middleware\CheckForSetup;
 use Illuminate\Support\Facades\Route;
-use Tests\TestCase;
 
-class CheckboxRowTest extends TestCase
+/**
+ * Bind a temporary route that renders the checkbox-row component with
+ * the caller-supplied data. Actual HTTP requests are what wire the
+ * session onto the Request, so this is the shortest way to exercise
+ * old() / session()->hasOldInput() correctly.
+ */
+function renderCheckboxRow(array $data, ?array $oldInput = null): string
 {
-    /**
-     * Bind a temporary route that renders the checkbox-row component with
-     * the caller-supplied data. Actual HTTP requests are what wire the
-     * session onto the Request, so this is the shortest way to exercise
-     * old() / session()->hasOldInput() correctly.
-     */
-    private function render(array $data, ?array $oldInput = null): string
-    {
-        Route::get('/__test/checkbox-row', function () use ($data) {
-            return view('blade.form.checkbox-row', $data);
-        })->middleware('web');
+    Route::get('/__test/checkbox-row', function () use ($data) {
+        return view('blade.form.checkbox-row', $data);
+    })->middleware('web');
 
-        $call = $this->withoutMiddleware([
-            CheckForSetup::class,
-            CheckForDebug::class,
-        ]);
-        if ($oldInput !== null) {
-            $call = $call->withSession(['_old_input' => $oldInput]);
-        }
-
-        return $call->get('/__test/checkbox-row')->assertOk()->getContent();
+    $call = test()->withoutMiddleware([
+        CheckForSetup::class,
+        CheckForDebug::class,
+    ]);
+    if ($oldInput !== null) {
+        $call = $call->withSession(['_old_input' => $oldInput]);
     }
 
-    private function item(): object
+    return $call->get('/__test/checkbox-row')->assertOk()->getContent();
+}
+
+function checkboxRowItem(): object
+{
+    return new class
     {
-        return new class
+        public bool $enabled = true;
+
+        public bool $disabled_flag = false;
+
+        public array $prefs = ['email', 'sms'];
+
+        public static function rules()
         {
-            public bool $enabled = true;
+            return ['enabled' => 'required|boolean'];
+        }
+    };
+}
 
-            public bool $disabled_flag = false;
+test('single fresh render reads model value true', function () {
+    $html = renderCheckboxRow([
+        'name' => 'enabled',
+        'label' => 'Enabled',
+        'item' => checkboxRowItem(),
+    ]);
 
-            public array $prefs = ['email', 'sms'];
+    expect($html)->toMatch('/name="enabled"[^>]*checked/');
+});
 
-            public static function rules()
-            {
-                return ['enabled' => 'required|boolean'];
-            }
-        };
-    }
+test('single fresh render reads model value false', function () {
+    $html = renderCheckboxRow([
+        'name' => 'disabled_flag',
+        'label' => 'Disabled',
+        'item' => checkboxRowItem(),
+    ]);
 
-    public function test_single_fresh_render_reads_model_value_true()
-    {
-        $html = $this->render([
+    expect($html)->not->toMatch('/name="disabled_flag"[^>]*checked/');
+});
+
+test('single redisplay unchecked does not fall back to model', function () {
+    $html = renderCheckboxRow(
+        data: [
             'name' => 'enabled',
             'label' => 'Enabled',
-            'item' => $this->item(),
-        ]);
+            'item' => checkboxRowItem(),
+        ],
+        oldInput: ['some_other_field' => 'x'],
+    );
 
-        $this->assertMatchesRegularExpression('/name="enabled"[^>]*checked/', $html);
-    }
+    expect($html)->not->toMatch('/name="enabled"[^>]*checked/');
+});
 
-    public function test_single_fresh_render_reads_model_value_false()
-    {
-        $html = $this->render([
+test('single redisplay checked shows checked', function () {
+    $html = renderCheckboxRow(
+        data: [
             'name' => 'disabled_flag',
             'label' => 'Disabled',
-            'item' => $this->item(),
-        ]);
+            'item' => checkboxRowItem(),
+        ],
+        oldInput: ['disabled_flag' => '1'],
+    );
 
-        $this->assertDoesNotMatchRegularExpression('/name="disabled_flag"[^>]*checked/', $html);
-    }
+    expect($html)->toMatch('/name="disabled_flag"[^>]*checked/');
+});
 
-    public function test_single_redisplay_unchecked_does_not_fall_back_to_model()
-    {
-        $html = $this->render(
-            data: [
-                'name' => 'enabled',
-                'label' => 'Enabled',
-                'item' => $this->item(),
-            ],
-            oldInput: ['some_other_field' => 'x'],
-        );
+test('multi fresh render from model array checks matching options', function () {
+    $html = renderCheckboxRow([
+        'name' => 'prefs',
+        'label' => 'Notifications',
+        'options' => ['email' => 'Email', 'sms' => 'SMS', 'push' => 'Push'],
+        'item' => checkboxRowItem(),
+    ]);
 
-        $this->assertDoesNotMatchRegularExpression('/name="enabled"[^>]*checked/', $html);
-    }
+    expect($html)->toMatch('/value="email"[^>]*checked/');
+    expect($html)->toMatch('/value="sms"[^>]*checked/');
+    expect($html)->not->toMatch('/value="push"[^>]*checked/');
+});
 
-    public function test_single_redisplay_checked_shows_checked()
-    {
-        $html = $this->render(
-            data: [
-                'name' => 'disabled_flag',
-                'label' => 'Disabled',
-                'item' => $this->item(),
-            ],
-            oldInput: ['disabled_flag' => '1'],
-        );
+test('multi fresh render with callable selected', function () {
+    $html = renderCheckboxRow([
+        'name' => 'modellist_displays',
+        'label' => 'Model Columns',
+        'options' => ['image' => 'Image', 'category' => 'Category'],
+        'selected' => fn ($v) => $v === 'image',
+    ]);
 
-        $this->assertMatchesRegularExpression('/name="disabled_flag"[^>]*checked/', $html);
-    }
+    expect($html)->toMatch('/value="image"[^>]*checked/');
+    expect($html)->not->toMatch('/value="category"[^>]*checked/');
+});
 
-    public function test_multi_fresh_render_from_model_array_checks_matching_options()
-    {
-        $html = $this->render([
+test('multi redisplay reflects old selection not model', function () {
+    $html = renderCheckboxRow(
+        data: [
             'name' => 'prefs',
             'label' => 'Notifications',
             'options' => ['email' => 'Email', 'sms' => 'SMS', 'push' => 'Push'],
-            'item' => $this->item(),
-        ]);
+            'item' => checkboxRowItem(),
+        ],
+        oldInput: ['prefs' => ['sms']],
+    );
 
-        $this->assertMatchesRegularExpression('/value="email"[^>]*checked/', $html);
-        $this->assertMatchesRegularExpression('/value="sms"[^>]*checked/', $html);
-        $this->assertDoesNotMatchRegularExpression('/value="push"[^>]*checked/', $html);
-    }
+    expect($html)->not->toMatch('/value="email"[^>]*checked/');
+    expect($html)->toMatch('/value="sms"[^>]*checked/');
+    expect($html)->not->toMatch('/value="push"[^>]*checked/');
+});
 
-    public function test_multi_fresh_render_with_callable_selected()
-    {
-        $html = $this->render([
-            'name' => 'modellist_displays',
-            'label' => 'Model Columns',
-            'options' => ['image' => 'Image', 'category' => 'Category'],
-            'selected' => fn ($v) => $v === 'image',
-        ]);
-
-        $this->assertMatchesRegularExpression('/value="image"[^>]*checked/', $html);
-        $this->assertDoesNotMatchRegularExpression('/value="category"[^>]*checked/', $html);
-    }
-
-    public function test_multi_redisplay_reflects_old_selection_not_model()
-    {
-        $html = $this->render(
-            data: [
-                'name' => 'prefs',
-                'label' => 'Notifications',
-                'options' => ['email' => 'Email', 'sms' => 'SMS', 'push' => 'Push'],
-                'item' => $this->item(),
-            ],
-            oldInput: ['prefs' => ['sms']],
-        );
-
-        $this->assertDoesNotMatchRegularExpression('/value="email"[^>]*checked/', $html);
-        $this->assertMatchesRegularExpression('/value="sms"[^>]*checked/', $html);
-        $this->assertDoesNotMatchRegularExpression('/value="push"[^>]*checked/', $html);
-    }
-
-    public function test_multi_redisplay_all_unchecked_does_not_fall_back_to_model()
-    {
-        $html = $this->render(
-            data: [
-                'name' => 'prefs',
-                'label' => 'Notifications',
-                'options' => ['email' => 'Email', 'sms' => 'SMS', 'push' => 'Push'],
-                'item' => $this->item(),
-            ],
-            oldInput: ['some_other_field' => 'x'],
-        );
-
-        $this->assertDoesNotMatchRegularExpression('/value="email"[^>]*checked/', $html);
-        $this->assertDoesNotMatchRegularExpression('/value="sms"[^>]*checked/', $html);
-        $this->assertDoesNotMatchRegularExpression('/value="push"[^>]*checked/', $html);
-    }
-
-    public function test_no_item_does_not_crash_when_deriving_required()
-    {
-        // Transient forms with no persistent model must not try to dereference
-        // a null $item via checkIfRequired (which does $item::rules()).
-        $html = $this->render([
-            'name' => 'consent',
-            'label' => 'I consent',
-        ]);
-
-        $this->assertDoesNotMatchRegularExpression('/name="consent"[^>]*required/', $html);
-    }
-
-    public function test_single_derives_required_from_model_rules()
-    {
-        $html = $this->render([
-            'name' => 'enabled',
-            'label' => 'Enabled',
-            'item' => $this->item(),
-        ]);
-
-        $this->assertMatchesRegularExpression('/name="enabled"[^>]*required/', $html);
-    }
-
-    public function test_single_uses_explicit_required_prop_over_helper()
-    {
-        $html = $this->render([
-            'name' => 'disabled_flag',
-            'label' => 'Disabled',
-            'item' => $this->item(),
-            'required' => true,
-        ]);
-
-        $this->assertMatchesRegularExpression('/name="disabled_flag"[^>]*required/', $html);
-    }
-
-    public function test_single_section_label_renders_left_column_and_drops_offset()
-    {
-        $html = $this->render([
-            'name' => 'saml_enabled',
-            'label' => 'Enable SAML',
-            'section_label' => 'SAML Integration',
-        ]);
-
-        // Section header renders as a non-<label> div so the checkbox's
-        // accessible name comes only from the inner form-control label.
-        $this->assertMatchesRegularExpression('/<div class="col-md-3 control-label">\s*<strong>SAML Integration<\/strong>/', $html);
-
-        // With a left column present, the input div drops the offset so
-        // the columns line up as col-md-3 + col-md-8.
-        $this->assertStringNotContainsString('col-md-8 col-md-offset-3', $html);
-        $this->assertStringContainsString('col-md-8', $html);
-    }
-
-    public function test_single_without_section_label_keeps_click_target_layout()
-    {
-        $html = $this->render([
-            'name' => 'consent',
-            'label' => 'I consent',
-        ]);
-
-        $this->assertStringNotContainsString('col-md-3 control-label', $html);
-        $this->assertStringContainsString('col-md-8 col-md-offset-3', $html);
-    }
-
-    public function test_multi_ignores_section_label()
-    {
-        $html = $this->render([
+test('multi redisplay all unchecked does not fall back to model', function () {
+    $html = renderCheckboxRow(
+        data: [
             'name' => 'prefs',
             'label' => 'Notifications',
-            'section_label' => 'Section Header',
-            'options' => ['email' => 'Email', 'sms' => 'SMS'],
-        ]);
+            'options' => ['email' => 'Email', 'sms' => 'SMS', 'push' => 'Push'],
+            'item' => checkboxRowItem(),
+        ],
+        oldInput: ['some_other_field' => 'x'],
+    );
 
-        // In multi mode, $label already fills the left column; $section_label
-        // must not render a second header alongside it.
-        $this->assertStringNotContainsString('Section Header', $html);
-    }
-}
+    expect($html)->not->toMatch('/value="email"[^>]*checked/');
+    expect($html)->not->toMatch('/value="sms"[^>]*checked/');
+    expect($html)->not->toMatch('/value="push"[^>]*checked/');
+});
+
+test('no item does not crash when deriving required', function () {
+    // Transient forms with no persistent model must not try to dereference
+    // a null $item via checkIfRequired (which does $item::rules()).
+    $html = renderCheckboxRow([
+        'name' => 'consent',
+        'label' => 'I consent',
+    ]);
+
+    expect($html)->not->toMatch('/name="consent"[^>]*required/');
+});
+
+test('single derives required from model rules', function () {
+    $html = renderCheckboxRow([
+        'name' => 'enabled',
+        'label' => 'Enabled',
+        'item' => checkboxRowItem(),
+    ]);
+
+    expect($html)->toMatch('/name="enabled"[^>]*required/');
+});
+
+test('single uses explicit required prop over helper', function () {
+    $html = renderCheckboxRow([
+        'name' => 'disabled_flag',
+        'label' => 'Disabled',
+        'item' => checkboxRowItem(),
+        'required' => true,
+    ]);
+
+    expect($html)->toMatch('/name="disabled_flag"[^>]*required/');
+});
+
+test('single section label renders left column and drops offset', function () {
+    $html = renderCheckboxRow([
+        'name' => 'saml_enabled',
+        'label' => 'Enable SAML',
+        'section_label' => 'SAML Integration',
+    ]);
+
+    // Section header renders as a non-<label> div so the checkbox's
+    // accessible name comes only from the inner form-control label.
+    expect($html)->toMatch('/<div class="col-md-3 control-label">\s*<strong>SAML Integration<\/strong>/');
+
+    // With a left column present, the input div drops the offset so
+    // the columns line up as col-md-3 + col-md-8.
+    expect($html)->not->toContain('col-md-8 col-md-offset-3');
+    expect($html)->toContain('col-md-8');
+});
+
+test('single without section label keeps click target layout', function () {
+    $html = renderCheckboxRow([
+        'name' => 'consent',
+        'label' => 'I consent',
+    ]);
+
+    expect($html)->not->toContain('col-md-3 control-label');
+    expect($html)->toContain('col-md-8 col-md-offset-3');
+});
+
+test('multi ignores section label', function () {
+    $html = renderCheckboxRow([
+        'name' => 'prefs',
+        'label' => 'Notifications',
+        'section_label' => 'Section Header',
+        'options' => ['email' => 'Email', 'sms' => 'SMS'],
+    ]);
+
+    // In multi mode, $label already fills the left column; $section_label
+    // must not render a second header alongside it.
+    expect($html)->not->toContain('Section Header');
+});
