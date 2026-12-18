@@ -1,11 +1,5 @@
 <?php
 
-namespace Tests\Feature\Assets\Ui;
-
-use App\Models\Asset;
-use App\Models\User;
-use Tests\TestCase;
-
 /**
  * Regression tests for a broken-access-control bug where
  * BulkAssetsController::restore() (POST /hardware/bulkrestore) used
@@ -21,71 +15,70 @@ use Tests\TestCase;
  * The fix aligns the bulk POST handler with the rest by gating on the
  * `delete` ability at both the class level and per-instance level.
  */
-class BulkRestoreAuthorizationTest extends TestCase
-{
-    public function test_user_with_edit_but_no_delete_cannot_bulk_restore()
-    {
-        $asset = Asset::factory()->deleted()->create();
 
-        $user = User::factory()->viewAssets()->editAssets()->create();
+namespace Tests\Feature\Assets\Ui;
 
-        $this->actingAs($user)
-            ->post(route('hardware/bulkrestore'), [
-                'ids' => [$asset->id],
-            ])
-            ->assertForbidden();
+use App\Models\Asset;
+use App\Models\User;
 
-        $asset->refresh();
-        $this->assertNotNull($asset->deleted_at, 'Asset must remain soft-deleted after a forbidden restore attempt.');
-    }
+test('user with edit but no delete cannot bulk restore', function () {
+    $asset = Asset::factory()->deleted()->create();
 
-    public function test_user_with_only_view_cannot_bulk_restore()
-    {
-        $asset = Asset::factory()->deleted()->create();
+    $user = User::factory()->viewAssets()->editAssets()->create();
 
-        $user = User::factory()->viewAssets()->create();
+    $this->actingAs($user)
+        ->post(route('hardware/bulkrestore'), [
+            'ids' => [$asset->id],
+        ])
+        ->assertForbidden();
 
-        $this->actingAs($user)
-            ->post(route('hardware/bulkrestore'), [
-                'ids' => [$asset->id],
-            ])
-            ->assertForbidden();
+    $asset->refresh();
+    $this->assertNotNull($asset->deleted_at, 'Asset must remain soft-deleted after a forbidden restore attempt.');
+});
 
-        $asset->refresh();
-        $this->assertNotNull($asset->deleted_at);
-    }
+test('user with only view cannot bulk restore', function () {
+    $asset = Asset::factory()->deleted()->create();
 
-    public function test_user_with_delete_permission_can_bulk_restore()
-    {
-        $asset = Asset::factory()->deleted()->create();
+    $user = User::factory()->viewAssets()->create();
 
-        $user = User::factory()->viewAssets()->deleteAssets()->create();
+    $this->actingAs($user)
+        ->post(route('hardware/bulkrestore'), [
+            'ids' => [$asset->id],
+        ])
+        ->assertForbidden();
 
-        $this->actingAs($user)
-            ->post(route('hardware/bulkrestore'), [
-                'ids' => [$asset->id],
-            ])
-            ->assertRedirect(route('hardware.index'));
+    $asset->refresh();
+    expect($asset->deleted_at)->not->toBeNull();
+});
 
-        $asset->refresh();
-        $this->assertNull($asset->deleted_at, 'Asset should be restored (deleted_at cleared) after an authorized bulk restore.');
-    }
+test('user with delete permission can bulk restore', function () {
+    $asset = Asset::factory()->deleted()->create();
 
-    public function test_bulk_restore_skips_nonexistent_ids_instead_of_500()
-    {
-        // Prior code did Asset::withTrashed()->find($id)->restore() with no
-        // null guard, so any invalid or forged ID crashed the whole request.
-        $realAsset = Asset::factory()->deleted()->create();
+    $user = User::factory()->viewAssets()->deleteAssets()->create();
 
-        $user = User::factory()->viewAssets()->deleteAssets()->create();
+    $this->actingAs($user)
+        ->post(route('hardware/bulkrestore'), [
+            'ids' => [$asset->id],
+        ])
+        ->assertRedirect(route('hardware.index'));
 
-        $this->actingAs($user)
-            ->post(route('hardware/bulkrestore'), [
-                'ids' => [$realAsset->id, 99999999],
-            ])
-            ->assertRedirect(route('hardware.index'));
+    $asset->refresh();
+    expect($asset->deleted_at)->toBeNull('Asset should be restored (deleted_at cleared) after an authorized bulk restore.');
+});
 
-        $realAsset->refresh();
-        $this->assertNull($realAsset->deleted_at);
-    }
-}
+test('bulk restore skips nonexistent ids instead of 500', function () {
+    // Prior code did Asset::withTrashed()->find($id)->restore() with no
+    // null guard, so any invalid or forged ID crashed the whole request.
+    $realAsset = Asset::factory()->deleted()->create();
+
+    $user = User::factory()->viewAssets()->deleteAssets()->create();
+
+    $this->actingAs($user)
+        ->post(route('hardware/bulkrestore'), [
+            'ids' => [$realAsset->id, 99999999],
+        ])
+        ->assertRedirect(route('hardware.index'));
+
+    $realAsset->refresh();
+    expect($realAsset->deleted_at)->toBeNull();
+});
