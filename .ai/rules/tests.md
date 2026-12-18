@@ -104,6 +104,7 @@ In this order:
 ### Datasets
 - A data provider used by one test becomes an inline `->with([...])` on that test, keyed by the original case names. Don't declare a named `dataset()` for it.
 - A data provider used by several tests in the same file becomes a named `dataset()` placed above the first test that uses it.
+- `#[TestWith]` attributes on a test become an inline `->with([...])` on it: one case per attribute, keyed by the attribute's name, in the original order. `#[TestWith([Asset::class], 'asset')]` becomes `'asset' => [Asset::class]`.
 - Keep factory calls inside a closure per case, so they run after the app boots.
 - The test takes each value as its own typed parameter: `function (Model $target, string $expectedLocationName)`, not one `$data` array it unpacks. Pest calls the case closure and passes the returned array's values **by position**; the keys are ignored. List the keys in the same order as the parameters. Keys stay snake_case, as array keys do elsewhere, even though the parameters are camelCase.
 - A case closure that only returns an array is a short closure: `fn () => [...]`. A closure with statements before its `return` stays `function () { … }`.

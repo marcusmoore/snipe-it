@@ -138,6 +138,7 @@ beforeEach(function () {
         return response()->json(['username' => auth()->user()->username]);
     });
 });
+
 test('valid token authenticates the matching user', function () {
     User::factory()->create(['username' => 'oidcuser', 'activated' => 1]);
 
