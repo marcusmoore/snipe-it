@@ -4,55 +4,42 @@ namespace Tests\Feature\Assets\Api;
 
 use App\Models\Asset;
 use App\Models\AssetModel;
+use App\Models\Company;
 use App\Models\Statuslabel;
-use PHPUnit\Framework\Attributes\DataProvider;
-use Tests\Support\ProvidesDataForFullMultipleCompanySupportTesting;
-use Tests\TestCase;
+use App\Models\User;
+use Closure;
 
-class StoreAssetWithFullMultipleCompanySupportTest extends TestCase
-{
-    use ProvidesDataForFullMultipleCompanySupportTesting;
+/**
+ * @link https://github.com/grokability/snipe-it/issues/15654
+ */
+test('adheres to full multiple companies support scoping', function (User $actor, Company $company, Closure $assertions) {
+    $this->settings->enableMultipleFullCompanySupport();
 
-    /**
-     * @link https://github.com/grokability/snipe-it/issues/15654
-     */
-    #[DataProvider('dataForFullMultipleCompanySupportTesting')]
-    public function test_adheres_to_full_multiple_companies_support_scoping($data)
-    {
-        ['actor' => $actor, 'company_attempting_to_associate' => $company, 'assertions' => $assertions] = $data();
+    $response = $this->actingAsForApi($actor)
+        ->postJson(route('api.assets.store'), [
+            'asset_tag' => 'random_string',
+            'company_id' => $company->id,
+            'model_id' => AssetModel::factory()->create()->id,
+            'status_id' => Statuslabel::factory()->readyToDeploy()->create()->id,
+        ]);
 
-        $this->settings->enableMultipleFullCompanySupport();
+    $asset = Asset::withoutGlobalScopes()->findOrFail($response['payload']['id']);
 
-        $response = $this->actingAsForApi($actor)
-            ->postJson(route('api.assets.store'), [
-                'asset_tag' => 'random_string',
-                'company_id' => $company->id,
-                'model_id' => AssetModel::factory()->create()->id,
-                'status_id' => Statuslabel::factory()->readyToDeploy()->create()->id,
-            ]);
+    $assertions($asset);
+})->with('full multiple company support');
 
-        $asset = Asset::withoutGlobalScopes()->findOrFail($response['payload']['id']);
+test('handles company id being string', function (User $actor, Company $company, Closure $assertions) {
+    $this->settings->enableMultipleFullCompanySupport();
 
-        $assertions($asset);
-    }
+    $response = $this->actingAsForApi($actor)
+        ->postJson(route('api.assets.store'), [
+            'asset_tag' => 'random_string',
+            'company_id' => (string) $company->id,
+            'model_id' => AssetModel::factory()->create()->id,
+            'status_id' => Statuslabel::factory()->readyToDeploy()->create()->id,
+        ]);
 
-    #[DataProvider('dataForFullMultipleCompanySupportTesting')]
-    public function test_handles_company_id_being_string($data)
-    {
-        ['actor' => $actor, 'company_attempting_to_associate' => $company, 'assertions' => $assertions] = $data();
+    $asset = Asset::withoutGlobalScopes()->findOrFail($response['payload']['id']);
 
-        $this->settings->enableMultipleFullCompanySupport();
-
-        $response = $this->actingAsForApi($actor)
-            ->postJson(route('api.assets.store'), [
-                'asset_tag' => 'random_string',
-                'company_id' => (string) $company->id,
-                'model_id' => AssetModel::factory()->create()->id,
-                'status_id' => Statuslabel::factory()->readyToDeploy()->create()->id,
-            ]);
-
-        $asset = Asset::withoutGlobalScopes()->findOrFail($response['payload']['id']);
-
-        $assertions($asset);
-    }
-}
+    $assertions($asset);
+})->with('full multiple company support');
